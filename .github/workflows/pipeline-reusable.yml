@@ -159,6 +159,27 @@ jobs:
           restore-keys: |
             ${{ inputs.cache-key }}-
 
+      # ── Identità client nei usage log GCS ───────────────────────────
+      # Senza, ogni run risulta `dcl-toolkit/<ver>` (default del CLI) e non si
+      # distingue quale repo ha letto cosa: le 46 pipeline che usano questo
+      # workflow sono indistinguibili nei log, quindi l'egress non è
+      # attribuibile. Formato conforme a `DCL_CLIENT_NAME` di lab-connectors:
+      # ^[A-Za-z0-9][A-Za-z0-9._/-]{0,80}$ — niente spazi, niente `#`.
+      # Va prima di `extra-env`: un repo può sempre sovrascriverla.
+      - name: Client identity (usage log GCS)
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+        run: |
+          repo="${REPO_NAME:-unknown}"
+          slug=$(printf '%s' "$WORKFLOW_NAME" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-')
+          slug=${slug#-}; slug=${slug%-}
+          head="dcl-${repo}-${slug}"
+          max=$(( 80 - ${#GITHUB_RUN_ID} ))
+          head=${head:0:$max}; head=${head%-}
+          echo "DCL_CLIENT_NAME=${head}/${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
+          echo "🏷️  DCL_CLIENT_NAME=${head}/${GITHUB_RUN_ID}"
+
       # ── Extra env vars (opzionale) ──────────────────────────────────
       - name: Set extra env vars
         if: inputs.extra-env != ''
