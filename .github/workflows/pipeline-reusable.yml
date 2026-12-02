@@ -360,8 +360,12 @@ jobs:
           synced=0
           for layer in mart clean; do
             dir="out/data/$layer/"
-            if [ ! -d "$dir" ]; then
-              echo "::notice::$layer assente in out/ (run senza quel layer) — skip"
+            # Guardia sul contenuto, non sulla dir: una `out/data/mart/` creata
+            # ma vuota (o con soli metadata) passerebbe come «synced» senza
+            # pubblicare un parquet. `find` su dir assente non trova nulla, quindi
+            # lo stesso test copre anche il caso eurostat (dir mai creata).
+            if ! find "$dir" -name '*.parquet' -print -quit 2>/dev/null | grep -q .; then
+              echo "::notice::$layer: nessun parquet in out/ (run senza quel layer) — skip"
               continue
             fi
             gsutil -m rsync -r "$dir" "gs://dataciviclab-$layer/${seg}"
@@ -371,7 +375,7 @@ jobs:
           # Nessun layer = il run non ha prodotto nulla: meglio rosso di un
           # «success» che non ha pubblicato niente.
           if [ "$synced" -eq 0 ]; then
-            echo "::error::nessun layer da sincronizzare in out/data/ (né mart né clean)"
+            echo "::error::nessun parquet da sincronizzare in out/data/ (né mart né clean)"
             exit 1
           fi
 
@@ -407,11 +411,10 @@ jobs:
             fi
             echo "✅ $slug mart synced"
           done
-          # Stessa regola del sync flat: se non c'è niente da pubblicare il
-          # run è rosso, non un «success» vuoto.
-          if ! compgen -G "out/data/clean/*" > /dev/null \
-             && ! compgen -G "out/data/mart/*" > /dev/null; then
-            echo "::error::nessun layer da sincronizzare in out/data/ (né mart né clean)"
+          # Stessa regola del sync flat, sul contenuto: se in out/data/ non c'è
+          # nemmeno un parquet il run non ha prodotto nulla ed è rosso.
+          if ! find out/data -name '*.parquet' -print -quit 2>/dev/null | grep -q .; then
+            echo "::error::nessun parquet da sincronizzare in out/data/ (né mart né clean)"
             exit 1
           fi
 
