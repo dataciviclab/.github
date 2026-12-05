@@ -16,9 +16,10 @@
 #       es. dataset-incubator). Se valorizzato, il path su GCS e quello nel
 #       catalogo seguono questo, non repo-slug.
 #   - detect-paths: directory da monitorare (es. "datasets compose"). Vuoto = run all
-#   - run-batch-command: comando per il batch selettivo su PR (opzionale)
+#   - run-batch-command: comando per il batch selettivo (PR o dispatch; opzionale)
 #   - datasets: selezione esplicita per dispatch (slug/path separati da virgola).
 #       Vuoto = nessuna selezione. Richiede detect-paths e un batch risolvibile.
+#       Fuori da `workflow_dispatch` è ignorato.
 #
 # Batch selettivo (evita di rieseguire tutti i dataset a ogni merge):
 #   basta `detect-paths` + un target `run-batch` nel Makefile del repo.
@@ -45,7 +46,7 @@ on:
         required: true
         type: string
       run-batch-command:
-        description: "Comando per il batch selettivo su PR (es. make run-batch). Vuoto = auto-detect: usa `make run-batch` se il Makefile del repo definisce il target, altrimenti `run-command` (con warning se detect-paths e' impostato e il batch viene ignorato)"
+        description: "Comando per il batch selettivo (PR con detect, o dispatch con `datasets`; es. make run-batch o 'toolkit run --batch batch.txt'). Vuoto = auto-detect: usa `make run-batch` se il Makefile del repo definisce il target, altrimenti `run-command` (con warning se detect-paths e' impostato e il batch viene ignorato)"
         default: ""
         type: string
       datasets:
@@ -107,7 +108,7 @@ on:
         default: ""
         type: string
       detect-paths:
-        description: "Directory da monitorare per detect (es. 'datasets compose'). Vuoto = run all"
+        description: "Directory da monitorare per detect (PR) e da cui risolvere `datasets` (dispatch; es. 'datasets compose'). Vuoto = run all e nessuna selezione dispatch"
         default: ""
         type: string
       runs-on:
@@ -213,17 +214,18 @@ jobs:
       # normalizzazione ADR-002: slug/path separati da virgola risolti sotto
       # detect-paths. Su schedule e dispatch senza `datasets` non si detecta.
       - name: Detect datasets
-        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || inputs.datasets != '')
+        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.datasets != ''))
         id: detect
         uses: dataciviclab/.github/actions/detect-changed-datasets@main
         with:
           paths: ${{ inputs.detect-paths }}
-          datasets: ${{ inputs.datasets }}
+          # `datasets` vale solo su dispatch: su PR vince il diff dei file.
+          datasets: ${{ github.event_name == 'workflow_dispatch' && inputs.datasets || '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build batch from detect
-        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || inputs.datasets != '') && steps.detect.outputs.found == 'true'
+        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.datasets != '')) && steps.detect.outputs.found == 'true'
         run: |
           : > batch.txt
           for dir in ${{ steps.detect.outputs.dirs }}; do
@@ -240,14 +242,14 @@ jobs:
       # completo (sarebbe il contrario di quello che ha chiesto chi ha lanciato
       # il dispatch): fallisce con un messaggio utile.
       - name: Fail — datasets non risolti
-        if: inputs.datasets != '' && steps.detect.outputs.found != 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.datasets != '' && steps.detect.outputs.found != 'true'
         run: |
           echo "::error::datasets='${{ inputs.datasets }}' non ha risolto nessun dataset.yml. Verifica slug/path e detect-paths='${{ inputs.detect-paths }}' (obbligatorio per la selezione)."
           exit 1
 
       # ── Build batch per schedule/dispatch senza selezione (tutti i dataset) ──
       - name: Build batch — all datasets
-        if: inputs.detect-paths != '' && github.event_name != 'pull_request' && inputs.datasets == ''
+        if: inputs.detect-paths != '' && github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.datasets == '')
         run: |
           : > batch.txt
           for base in ${{ inputs.detect-paths }}; do
@@ -275,8 +277,14 @@ jobs:
           RUN_COMMAND: ${{ inputs.run-command }}
           RUN_BATCH_COMMAND: ${{ inputs.run-batch-command }}
           INPUT_DATASETS: ${{ inputs.datasets }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ -s batch.txt ] && { [ "${{ github.event_name }}" = "pull_request" ] || [ -n "$INPUT_DATASETS" ]; }; then
+          # `datasets` conta solo su workflow_dispatch: su PR vince il detect.
+          SELECTED=0
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_DATASETS" ]; then
+            SELECTED=1
+          fi
+          if [ -s batch.txt ] && { [ "$EVENT_NAME" = "pull_request" ] || [ "$SELECTED" = "1" ]; }; then
             if [ -n "$RUN_BATCH_COMMAND" ]; then
               CMD="$RUN_BATCH_COMMAND"; WHY="run-batch-command"
             elif grep -qE '^run-batch:' Makefile 2>/dev/null; then
@@ -289,14 +297,14 @@ jobs:
             echo "cmd=$CMD" >> "$GITHUB_OUTPUT"
             if [ -n "$WHY" ]; then
               echo "🔧 Batch mode: $CMD  [$WHY]"
-            elif [ -n "$INPUT_DATASETS" ]; then
+            elif [ "$SELECTED" = "1" ]; then
               echo "::error title=datasets senza batch::datasets='$INPUT_DATASETS' richiede un batch, ma il repo non ha run-batch-command, né un target 'run-batch' nel Makefile, né un run-command che consuma batch.txt. Aggiungi il target (o run-batch-command) prima di usare il dispatch selettivo."
               exit 1
             else
               echo "🔧 Full mode: $CMD"
               echo "::warning title=detect-paths senza batch::detect-paths e' impostato ma il run e' completo: batch.txt viene costruito e ignorato. Definisci un target 'run-batch' nel Makefile (o imposta run-batch-command) per eseguire solo i dataset cambiati."
             fi
-          elif [ -n "$INPUT_DATASETS" ]; then
+          elif [ "$SELECTED" = "1" ]; then
             echo "::error title=selezione vuota::datasets='$INPUT_DATASETS' ma batch.txt è vuoto: la selezione non ha prodotto dataset da eseguire."
             exit 1
           else
@@ -307,7 +315,7 @@ jobs:
       # ── Run datasets ────────────────────────────────────────────────
       - name: Run datasets
         id: run
-        if: inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true'
+        if: (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') && steps.run-cmd.outcome == 'success'
         run: ${{ steps.run-cmd.outputs.cmd }}
 
       # ── Verify (opzionale) ──────────────────────────────────────────
@@ -320,9 +328,11 @@ jobs:
       # Senza `success()` il verify girerebbe anche su un run rotto, leggendo un
       # out/ parziale: fallirebbe quasi sempre e trasformerebbe il salvataggio
       # del salvabile in «non pubblicare niente».
+      # `steps.run.outcome == 'success'` (non solo `success()`): un run saltato
+      # (PR senza dataset cambiati, selezione vuota) non ha out/ da verificare.
       - name: Verify output
         id: verify
-        if: ${{ inputs.verify-command != '' && success() }}
+        if: ${{ inputs.verify-command != '' && steps.run.outcome == 'success' }}
         run: ${{ inputs.verify-command }}
 
       # ── GCS auth + sync ─────────────────────────────────────────────
@@ -336,15 +346,21 @@ jobs:
       # `outcome != 'failure'` vuol dire «run ok e dato ok»; su un run rotto è
       # `skipped` e il salvataggio del salvabile resta. Con verify non
       # configurato è `skipped` e la condizione passa.
+      # `steps.run-cmd.outcome == 'success'`: un fallimento dello step Resolve
+      # (selezione dispatch non risolta, o repo senza batch) non è un «run
+      # caduto»: non c'è output da salvare e non va pubblicato/registrato.
+      # Senza questa guardia `Run datasets` eseguirebbe un comando vuoto,
+      # risulterebbe verde e il sync fallirebbe su out/ vuoto con un secondo
+      # errore fuorviante.
       - name: GCP Auth (for GCS push)
-        if: ${{ !cancelled() && steps.verify.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
 
       - name: Set up gcloud
-        if: ${{ !cancelled() && steps.verify.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         uses: google-github-actions/setup-gcloud@v3
 
       # Prefisso GCS: unica fonte per il sync e per il registry, così i due non
@@ -358,7 +374,7 @@ jobs:
         # RADICE del bucket invece che sotto il prefisso del repo.
         # È successo il 2026-11-19 in open-politica #121: run fallito →
         # prefisso vuoto → registry riscritto senza `open-politica/`.
-        if: ${{ !cancelled() && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         env:
           INPUT_PREFIX: ${{ inputs.sync-prefix }}
           REPO_SLUG: ${{ inputs.repo-slug }}
@@ -392,7 +408,7 @@ jobs:
       # `gsutil rsync` su una dir inesistente esce 1 ("does not name a
       # directory"). Visto su eurostat 2026-12-01 (compose regionale).
       - name: Sync to GCS (flat)
-        if: ${{ !cancelled() && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'flat' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'flat' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         env:
           PREFIX: ${{ steps.gcs-prefix.outputs.value }}
         run: |
@@ -423,7 +439,7 @@ jobs:
       # (tabelle multi-anno: mart.tables[].years produce <slug>/<tabella>.parquet,
       # non una cartella anno).
       - name: Sync to GCS (per-dataset)
-        if: ${{ !cancelled() && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'per-dataset' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'per-dataset' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         env:
           PREFIX: ${{ steps.gcs-prefix.outputs.value }}
         run: |
@@ -464,7 +480,7 @@ jobs:
         # run fallito l'`out/` è parziale e `partitions` sarebbe una fotografia
         # incompleta. `verify` da sola non basta: quando il run fallisce è
         # `skipped`, non `failure` (bug visto su bilancio-pubblico 2026-11-25).
-        if: ${{ !cancelled() && steps.run.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.run.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         uses: dataciviclab/.github/actions/registry-update-pr@main
         with:
           prefix: ${{ steps.gcs-prefix.outputs.value }}
