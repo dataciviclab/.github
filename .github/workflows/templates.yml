@@ -61,6 +61,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+
       - name: Drift-check repo org vs componenti condivisi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
