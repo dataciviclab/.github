@@ -17,6 +17,8 @@
 #       catalogo seguono questo, non repo-slug.
 #   - detect-paths: directory da monitorare (es. "datasets compose"). Vuoto = run all
 #   - run-batch-command: comando per il batch selettivo su PR (opzionale)
+#   - datasets: selezione esplicita per dispatch (slug/path separati da virgola).
+#       Vuoto = nessuna selezione. Richiede detect-paths e un batch risolvibile.
 #
 # Batch selettivo (evita di rieseguire tutti i dataset a ogni merge):
 #   basta `detect-paths` + un target `run-batch` nel Makefile del repo.
@@ -24,6 +26,10 @@
 #   comando generico salterebbe. Se nessuno dei due è presente, la pipeline
 #   esegue il run completo ed emette un warning.
 #   Con `detect-paths` vuoto non si fa detect: il batch non è disponibile.
+#
+# Dispatch per slug (ADR-002): il repo espone `workflow_dispatch.inputs.datasets`
+#   e lo passa a questo workflow. Lo stesso detect normalizza virgole, slug e
+#   path; la selezione non risolta è un errore, non un run completo.
 
 name: Pipeline (reusable)
 
@@ -40,6 +46,18 @@ on:
         type: string
       run-batch-command:
         description: "Comando per il batch selettivo su PR (es. make run-batch). Vuoto = auto-detect: usa `make run-batch` se il Makefile del repo definisce il target, altrimenti `run-command` (con warning se detect-paths e' impostato e il batch viene ignorato)"
+        default: ""
+        type: string
+      datasets:
+        description: >-
+          Selezione esplicita per workflow_dispatch: uno o più slug o path di
+          dataset.yml separati da virgola (es. "eurostat-gdp-nuts3,compose/x").
+          Vuoto = nessuna selezione (comportamento PR/schedule invariato).
+          Richiede detect-paths (le voci sono risolte sotto quelle directory) e
+          un batch risolvibile (run-batch-command, target `run-batch` o
+          `run-command` che consuma batch.txt); se la selezione non risolve
+          niente o non c'è un batch, il job fallisce invece di eseguire tutto.
+          Convenzione ADR-002: la normalizzazione vive nell'action condivisa.
         default: ""
         type: string
       sync-pattern:
@@ -190,18 +208,22 @@ jobs:
         if: inputs.pre-run-command != ''
         run: ${{ inputs.pre-run-command }}
 
-      # ── Detect changed datasets (solo su PR, skip su schedule/dispatch)
-      - name: Detect changed datasets
-        if: inputs.detect-paths != '' && github.event_name == 'pull_request'
+      # ── Detect datasets (PR: file cambiati · dispatch: selezione esplicita) ──
+      # Su PR il detect è un diff di file. Su dispatch con `datasets` è la
+      # normalizzazione ADR-002: slug/path separati da virgola risolti sotto
+      # detect-paths. Su schedule e dispatch senza `datasets` non si detecta.
+      - name: Detect datasets
+        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || inputs.datasets != '')
         id: detect
         uses: dataciviclab/.github/actions/detect-changed-datasets@main
         with:
           paths: ${{ inputs.detect-paths }}
+          datasets: ${{ inputs.datasets }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build batch from detect
-        if: inputs.detect-paths != '' && github.event_name == 'pull_request' && steps.detect.outputs.found == 'true'
+        if: inputs.detect-paths != '' && (github.event_name == 'pull_request' || inputs.datasets != '') && steps.detect.outputs.found == 'true'
         run: |
           : > batch.txt
           for dir in ${{ steps.detect.outputs.dirs }}; do
@@ -214,35 +236,47 @@ jobs:
         if: inputs.detect-paths != '' && github.event_name == 'pull_request' && steps.detect.outputs.found != 'true'
         run: echo "✅ Nessun dataset cambiato — skip run"
 
-      # ── Build batch per schedule/dispatch (tutti i dataset) ─────────
+      # Una selezione esplicita che non risolve niente NON deve degradare a run
+      # completo (sarebbe il contrario di quello che ha chiesto chi ha lanciato
+      # il dispatch): fallisce con un messaggio utile.
+      - name: Fail — datasets non risolti
+        if: inputs.datasets != '' && steps.detect.outputs.found != 'true'
+        run: |
+          echo "::error::datasets='${{ inputs.datasets }}' non ha risolto nessun dataset.yml. Verifica slug/path e detect-paths='${{ inputs.detect-paths }}' (obbligatorio per la selezione)."
+          exit 1
+
+      # ── Build batch per schedule/dispatch senza selezione (tutti i dataset) ──
       - name: Build batch — all datasets
-        if: inputs.detect-paths != '' && github.event_name != 'pull_request'
+        if: inputs.detect-paths != '' && github.event_name != 'pull_request' && inputs.datasets == ''
         run: |
           : > batch.txt
           for base in ${{ inputs.detect-paths }}; do
             [ -d "$base" ] || continue
             find "$base" -maxdepth 2 -name dataset.yml | sort >> batch.txt
           done
-          echo "📦 $(wc -l < batch.txt | tr -d ' ') dataset (schedule/dispatch — tutti)"
+          echo "📦 $(wc -l < batch.txt | tr -d ' ') dataset (schedule/dispatch senza selezione — tutti)"
           cat batch.txt
 
       # ── Resolve run command (batch vs full) ──────────────────────────
-      # Batch selettivo: solo su PR, con detect-paths impostato e batch.txt
-      # non vuoto. Ordine di risoluzione (il primo che esiste vince):
+      # Batch selettivo: su PR con detect-paths, o su dispatch con `datasets`,
+      # quando batch.txt non è vuoto. Ordine di risoluzione (il primo vince):
       #   1. `run-batch-command` esplicito
       #   2. `make run-batch` se il Makefile del repo definisce il target
       #      (convenzione consigliata: il target può includere i pre-step del
       #      repo — seeds, codelists, env — che un comando generico salterebbe)
       #   3. `run-command` se consuma già batch.txt
-      #   4. `run-command` (run completo) + warning: il detect è sprecato
+      #   4. su PR: `run-command` (run completo) + warning: il detect è sprecato
+      #      su dispatch: errore — una selezione esplicita non può diventare
+      #      un run completo.
       - name: Resolve run command
         id: run-cmd
         if: inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true'
         env:
           RUN_COMMAND: ${{ inputs.run-command }}
           RUN_BATCH_COMMAND: ${{ inputs.run-batch-command }}
+          INPUT_DATASETS: ${{ inputs.datasets }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ -s batch.txt ]; then
+          if [ -s batch.txt ] && { [ "${{ github.event_name }}" = "pull_request" ] || [ -n "$INPUT_DATASETS" ]; }; then
             if [ -n "$RUN_BATCH_COMMAND" ]; then
               CMD="$RUN_BATCH_COMMAND"; WHY="run-batch-command"
             elif grep -qE '^run-batch:' Makefile 2>/dev/null; then
@@ -255,10 +289,16 @@ jobs:
             echo "cmd=$CMD" >> "$GITHUB_OUTPUT"
             if [ -n "$WHY" ]; then
               echo "🔧 Batch mode: $CMD  [$WHY]"
+            elif [ -n "$INPUT_DATASETS" ]; then
+              echo "::error title=datasets senza batch::datasets='$INPUT_DATASETS' richiede un batch, ma il repo non ha run-batch-command, né un target 'run-batch' nel Makefile, né un run-command che consuma batch.txt. Aggiungi il target (o run-batch-command) prima di usare il dispatch selettivo."
+              exit 1
             else
               echo "🔧 Full mode: $CMD"
               echo "::warning title=detect-paths senza batch::detect-paths e' impostato ma il run e' completo: batch.txt viene costruito e ignorato. Definisci un target 'run-batch' nel Makefile (o imposta run-batch-command) per eseguire solo i dataset cambiati."
             fi
+          elif [ -n "$INPUT_DATASETS" ]; then
+            echo "::error title=selezione vuota::datasets='$INPUT_DATASETS' ma batch.txt è vuoto: la selezione non ha prodotto dataset da eseguire."
+            exit 1
           else
             echo "cmd=$RUN_COMMAND" >> "$GITHUB_OUTPUT"
             echo "🔧 Full mode: $RUN_COMMAND"
