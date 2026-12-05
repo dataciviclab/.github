@@ -19,6 +19,12 @@ Casi verificati per ogni repo in scope:
   E. i repo pipeline usano `registry-update-pr` (composite action, nello
      stesso job del run: il registry deriva le entry dai parquet locali).
   F. i repo pipeline usano `dataset-config-check-reusable` per il loop preflight.
+  G. contratto pipeline: `detect-paths` copre i trigger PR (e viceversa).
+  H. `workflow_dispatch.inputs.datasets` è inoltrato al reusable; nessun
+     input di dispatch morto (es. `years` senza `inputs.years`).
+  I. `detect-paths` ha un batch risolvibile (command, target o `batch.txt`).
+  J. `make run-batch` ha un generatore locale (`batch-all`) o non è usato.
+  K. nessun loop inline di slug in `run-command` (l'input `datasets` sostituisce).
 
 La lista dei repo viene letta da `dataciviclab.config.yml` (agent-context-builder),
 che viene aggiornata automaticamente ogni giorno dal workflow discover-registries.
@@ -30,7 +36,8 @@ Uso (locale):
 In CI (workflow `templates.yml`) il report viene anche scritto in
 `$GITHUB_STEP_SUMMARY`.
 
-Dipendenze: solo stdlib.
+Dipendenze: stdlib + PyYAML (per il contratto pipeline; in CI è installato dal
+workflow `templates.yml`).
 """
 
 from __future__ import annotations
@@ -44,6 +51,11 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover — in CI è installato
+    yaml = None
 
 API = "https://api.github.com"
 RAW_ACCEPT = "application/vnd.github.raw"
@@ -111,6 +123,12 @@ ORG_ACTION_PYTHON_SETUP = "dataciviclab/.github/actions/python-setup"
 ORG_ACTION_GCS_AUTH = "dataciviclab/.github/actions/gcs-auth"
 ORG_ACTION_REGISTRY_PR = "dataciviclab/.github/actions/registry-update-pr"
 REUSABLE_CONFIG_CHECK = "dataset-config-check-reusable"
+REUSABLE_PIPELINE = "pipeline-reusable"
+
+# Repo dove il contratto pipeline è blocking (nuovi repo / template): le
+# violazioni G-K sono ERROR. Gli altri repo restano WARN finché la migrazione
+# non è completa; DRIFT_STRICT=1 rende tutto blocking.
+STRICT_PIPELINE_REPOS = {"project-template"}
 
 USES_RE = re.compile(r"^\s*uses:\s*([^\s#@]+)@([^\s#]+)", re.M)
 
@@ -164,6 +182,21 @@ def fetch_workflows(repo: str, ref: str, token: str | None) -> dict[str, str]:
 def default_branch(repo: str, token: str | None) -> str:
     data = api(f"{API}/repos/dataciviclab/{repo}", token)
     return str(data["default_branch"])
+
+
+def fetch_file(repo: str, path: str, ref: str, token: str | None) -> str | None:
+    """Contenuto di un file del repo via API (None se non esiste)."""
+    url = f"{API}/repos/dataciviclab/{repo}/contents/{path}?ref={ref}"
+    req = urllib.request.Request(
+        url, headers={**api_headers(token), "Accept": RAW_ACCEPT}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
 
 
 def check_inline_setup_python(
@@ -228,6 +261,158 @@ def check_pipeline_components(
             report.warnings.append(
                 f"{repo}: {name}: loop preflight inline — usa il reusable "
                 f"dataciviclab/.github/.github/workflows/{REUSABLE_CONFIG_CHECK}.yml"
+            )
+
+
+# ── Contratto pipeline (G-K) ─────────────────────────────────────────────
+
+
+def _pipeline_on(data: dict) -> dict:
+    on = data.get(True) or data.get("on") or {}
+    return on if isinstance(on, dict) else {}
+
+
+def _pull_request_paths(data: dict) -> list[str]:
+    pr = _pipeline_on(data).get("pull_request")
+    if isinstance(pr, dict) and isinstance(pr.get("paths"), list):
+        return [str(p) for p in pr["paths"]]
+    return []
+
+
+def _dispatch_inputs(data: dict) -> list[str]:
+    wd = _pipeline_on(data).get("workflow_dispatch")
+    if isinstance(wd, dict) and isinstance(wd.get("inputs"), dict):
+        return list(wd["inputs"])
+    return []
+
+
+def _reusable_jobs(data: dict) -> list[tuple[str, dict]]:
+    jobs = data.get("jobs") or {}
+    found: list[tuple[str, dict]] = []
+    if not isinstance(jobs, dict):
+        return found
+    for name, job in jobs.items():
+        if isinstance(job, dict) and REUSABLE_PIPELINE in str(job.get("uses") or ""):
+            with_ = job.get("with") or {}
+            found.append((str(name), with_ if isinstance(with_, dict) else {}))
+    return found
+
+
+def _norm_path(path: str) -> str:
+    path = path.strip()
+    while path.startswith("./"):
+        path = path[2:]
+    for suffix in ("/**", "/*"):
+        if path.endswith(suffix):
+            path = path[: -len(suffix)]
+    return path.rstrip("/")
+
+
+def _covers(prefix: str, path: str) -> bool:
+    prefix, path = _norm_path(prefix), _norm_path(path)
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def _add_pipeline(report: Report, repo: str, message: str) -> None:
+    strict = repo in STRICT_PIPELINE_REPOS or os.environ.get("DRIFT_STRICT") == "1"
+    (report.errors if strict else report.warnings).append(message)
+
+
+def check_pipeline_contract(
+    repo: str, workflows: dict[str, str], makefile: str | None, report: Report
+) -> None:
+    """G-K: trigger/detect coerenti, dispatch cablato, batch risolvibile."""
+    if yaml is None:
+        report.warnings.append(
+            f"{repo}: PyYAML non installato — check contratto pipeline saltato"
+        )
+        return
+    for name, text in workflows.items():
+        if REUSABLE_PIPELINE not in text:
+            continue
+        try:
+            data = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            report.warnings.append(
+                f"{repo}: {name}: YAML non parsabile per il check pipeline ({exc})"
+            )
+            continue
+        if not isinstance(data, dict):
+            continue
+        for job_name, with_ in _reusable_jobs(data):
+            label = f"{repo}: {name}: job '{job_name}'"
+            detect = str(with_.get("detect-paths") or "").strip()
+            run_cmd = str(with_.get("run-command") or "")
+            run_batch = str(with_.get("run-batch-command") or "")
+            datasets = str(with_.get("datasets") or "").strip()
+            triggers = _pull_request_paths(data)
+            prefixes = detect.split()
+
+            # G. trigger PR ⊆ detect-paths (e viceversa)
+            if detect and triggers:
+                for trigger in triggers:
+                    if not any(_covers(p, trigger) for p in prefixes):
+                        _add_pipeline(
+                            report, repo,
+                            f"{label}: pull_request path '{trigger}' non coperto da "
+                            f"detect-paths ('{detect}') — la pipeline parte ma non "
+                            f"esegue nulla",
+                        )
+                for prefix in prefixes:
+                    if not any(_covers(prefix, t) for t in triggers):
+                        _add_pipeline(
+                            report, repo,
+                            f"{label}: detect-paths include '{prefix}' ma "
+                            f"pull_request.paths non lo copre — una PR di solo "
+                            f"'{prefix}' non sveglia la pipeline",
+                        )
+
+            # H. input di dispatch cablati, nessun input morto
+            dispatch = _dispatch_inputs(data)
+            if "datasets" in dispatch and not datasets:
+                _add_pipeline(
+                    report, repo,
+                    f"{label}: workflow_dispatch input 'datasets' dichiarato ma non "
+                    f"passato al reusable",
+                )
+            for key in dispatch:
+                if key == "datasets":
+                    continue
+                used = re.search(
+                    rf"(?:inputs|github\.event\.inputs)\.{re.escape(key)}\b", text
+                )
+                if not used:
+                    _add_pipeline(
+                        report, repo,
+                        f"{label}: workflow_dispatch input '{key}' dichiarato ma mai "
+                        f"usato (inputs.{key})",
+                    )
+
+            # I. detect ⇒ batch risolvibile
+            has_target = bool(makefile and re.search(r"^run-batch:", makefile, re.M))
+            if detect and not (run_batch or has_target or "batch.txt" in run_cmd):
+                _add_pipeline(
+                    report, repo,
+                    f"{label}: detect-paths attivo ma nessun batch risolvibile "
+                    f"(run-batch-command, target run-batch, o batch.txt in "
+                    f"run-command) — su PR degrada a run completo",
+                )
+
+            # K. niente loop inline di slug
+            if re.search(r"for\s+\w+\s+in\b[\s\S]*toolkit\s+run\s+--config", run_cmd):
+                _add_pipeline(
+                    report, repo,
+                    f"{label}: run-command con loop inline di slug — usa l'input "
+                    f"`datasets` del reusable (ADR-002)",
+                )
+
+    # J. entry point locale reale
+    if makefile and re.search(r"^run-batch:", makefile, re.M):
+        if not re.search(r"^(?:batch-all|batch|run-batch-all):", makefile, re.M):
+            _add_pipeline(
+                report, repo,
+                f"{repo}: Makefile: target run-batch senza batch-all (o generatore "
+                f"locale) — batch.txt esiste solo in CI, falso entry point locale",
             )
 
 
@@ -301,6 +486,10 @@ def main() -> int:
         check_action_versions(repo, workflows, report)
         check_python_ci(repo, workflows, report)
         check_pipeline_components(repo, workflows, report)
+        makefile = None
+        if any(REUSABLE_PIPELINE in text for text in workflows.values()):
+            makefile = fetch_file(repo, "Makefile", ref, token)
+        check_pipeline_contract(repo, workflows, makefile, report)
 
     lines = render(report)
     print("\n".join(lines))
