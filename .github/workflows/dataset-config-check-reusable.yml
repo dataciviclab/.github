@@ -5,11 +5,12 @@ on:
     inputs:
       install:
         description: >
-          Comando pip per installare toolkit (e deps).
-          Default: pip install -e ".[dev,pipeline]"
+          Comando pip per installare toolkit (e deps). Il default installa
+          solo il toolkit: il check usa `preflight`, non il package del repo
+          né i dev tools. Override se il repo ha bisogno di dipendenze extra.
         required: false
         type: string
-        default: 'pip install -e ".[dev,pipeline]"'
+        default: 'pip install "dataciviclab-toolkit @ git+https://github.com/dataciviclab/toolkit.git"'
       globs:
         description: >
           Directory da scandire per `dataset.yml`, separate da spazio.
