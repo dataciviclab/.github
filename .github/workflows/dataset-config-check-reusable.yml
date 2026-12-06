@@ -6,8 +6,9 @@ on:
       install:
         description: >
           Comando pip per installare toolkit (e deps). Il default installa
-          solo il toolkit: il check usa `preflight`, non il package del repo
-          né i dev tools. Override se il repo ha bisogno di dipendenze extra.
+          solo il toolkit da `main`: il check usa `preflight`, non il package
+          del repo né i dev tools. Se il repo pinna una versione del toolkit
+          o ha bisogno di dipendenze extra, passa `install` esplicito.
         required: false
         type: string
         default: 'pip install "dataciviclab-toolkit @ git+https://github.com/dataciviclab/toolkit.git"'
