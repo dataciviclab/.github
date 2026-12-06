@@ -213,13 +213,16 @@ jobs:
               Y="$YEARS"
             fi
             REPORT=$(mktemp)
-            toolkit run preflight --config "$cfg" --years "$Y" --sql-check --json \
+            # Timeout per config: una fonte appesa non deve tenere il job
+            # fino al timeout complessivo del workflow.
+            timeout 120 toolkit run preflight --config "$cfg" --years "$Y" --sql-check --json \
               > "$REPORT" 2>/dev/null || true
             if jq -e . "$REPORT" >/dev/null 2>&1; then
               if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
                 echo "⚠️  $cfg: preflight rete non passed"
                 ADVISORY=$((ADVISORY + 1))
               fi
+              jq -r '.sources[]? | select(.reachable == false) | "     ⚠ fonte non raggiungibile: " + (.name // "?") + " (" + (.status // "?") + ")"' "$REPORT" || true
               jq -r '.sql_validation[]? | select(.ok == false) | "     ⚠ binding advisory (\(.year)): " + (.error | split("\n")[0])' "$REPORT" || true
             fi
             rm -f "$REPORT"
