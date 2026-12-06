@@ -44,12 +44,21 @@ on:
         default: ""
       sql_check:
         description: >
-          Valida anche clean.sql/mart SQL: sintassi (parse-only, BLOCCANTE,
-          non richiede RAW) e binding contro lo schema del preview (advisory,
-          non blocca). false = comportamento precedente (solo preflight rete).
+          Valida anche clean.sql/mart SQL. Lo step bloccante usa
+          `preflight --sql-only --sql-check`: sintassi parse-only, senza rete.
+          false = preflight completo con rete (comportamento precedente):
+          --sql-only implica il check SQL e non è utilizzabile qui.
         required: false
         type: boolean
         default: true
+      network_check:
+        description: >
+          Esegue anche probe/preview di rete e binding advisory contro lo
+          schema del preview. Lento (dipende dalle fonti) e non bloccante:
+          default false.
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   validate-config:
@@ -121,9 +130,10 @@ jobs:
             fi
             echo "→ $cfg (years: $Y)"
 
+            # Gate bloccante: config + sintassi SQL, senza rete.
             SQL_FLAG=""
             if [ "$SQL_CHECK" = "true" ]; then
-              SQL_FLAG="--sql-check"
+              SQL_FLAG="--sql-check --sql-only"
             fi
             REPORT=$(mktemp)
             # exit non-zero è atteso: il verdetto si legge dal JSON, perché
@@ -168,8 +178,6 @@ jobs:
               echo "  ✅ OK"
             fi
 
-            # ── Binding contro lo schema del preview: advisory ───────────
-            jq -r '.sql_validation[]? | select(.ok == false) | "     ⚠ binding advisory (\(.year)): " + (.error | split("\n")[0])' "$REPORT" || true
             rm -f "$REPORT"
           done < /tmp/configs.txt
 
@@ -178,6 +186,42 @@ jobs:
             exit 1
           fi
           if [ "$WARNINGS" -gt 0 ]; then
-            echo "⚠️  $WARNINGS config con warning non bloccanti (fonti/config/preview)"
+            echo "⚠️  $WARNINGS config con warning non bloccanti (config/preview)"
           fi
           echo "✅ Config check completato"
+
+      # Rete + binding: advisory, lento, opt-in. Non blocca il merge.
+      - name: Preflight di rete (advisory)
+        if: ${{ inputs.network_check }}
+        continue-on-error: true
+        env:
+          YEARS: ${{ inputs.years }}
+          EXCLUDE: ${{ inputs.exclude }}
+          TOOLKIT_ALLOW_SCRIPT_SOURCE: "1"
+        run: |
+          ADVISORY=0
+          while IFS= read -r cfg; do
+            [ -z "$cfg" ] && continue
+            dir=$(basename "$(dirname "$cfg")")
+            if [ -n "$EXCLUDE" ] && echo "$dir" | grep -qE "$EXCLUDE"; then
+              continue
+            fi
+            [ -f "$cfg" ] || continue
+            if [ "$YEARS" = "from-config" ]; then
+              Y=$(python3 -c "import yaml; print(','.join(str(x) for x in yaml.safe_load(open('$cfg'))['dataset']['years']))")
+            else
+              Y="$YEARS"
+            fi
+            REPORT=$(mktemp)
+            toolkit run preflight --config "$cfg" --years "$Y" --sql-check --json \
+              > "$REPORT" 2>/dev/null || true
+            if jq -e . "$REPORT" >/dev/null 2>&1; then
+              if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
+                echo "⚠️  $cfg: preflight rete non passed"
+                ADVISORY=$((ADVISORY + 1))
+              fi
+              jq -r '.sql_validation[]? | select(.ok == false) | "     ⚠ binding advisory (\(.year)): " + (.error | split("\n")[0])' "$REPORT" || true
+            fi
+            rm -f "$REPORT"
+          done < /tmp/configs.txt
+          echo "ℹ️  $ADVISORY config con warning di rete/binding (advisory)"
