@@ -46,7 +46,8 @@ on:
         description: >
           Valida anche clean.sql/mart SQL. Lo step bloccante usa
           `preflight --sql-only --sql-check`: sintassi parse-only, senza rete.
-          false = solo config check offline.
+          false = preflight completo con rete (comportamento precedente):
+          --sql-only implica il check SQL e non è utilizzabile qui.
         required: false
         type: boolean
         default: true
