@@ -21,8 +21,9 @@ on:
         default: "datasets"
       years:
         description: >
-          Anni per il preflight (comma-separated, es. "2025,2026") oppure
-          "from-config" per leggere gli anni dal dataset.yml.
+          Anni per il preflight: "from-config" (default) = tutti gli anni del
+          dataset.yml; "latest" = ultimo anno configurato per ogni dataset;
+          oppure lista esplicita comma-separated (es. "2025,2026").
         required: false
         type: string
         default: "from-config"
@@ -73,9 +74,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install toolkit
-        run: |
-          ${{ inputs.install }}
-          pip install pyyaml
+        run: ${{ inputs.install }}
 
       - name: Validate dataset configs (preflight + SQL syntax)
         env:
@@ -112,8 +111,11 @@ jobs:
             done
             sort -o /tmp/configs.txt /tmp/configs.txt
           fi
-          TOTAL=$(wc -l < /tmp/configs.txt | tr -d ' ')
-          echo "→ $TOTAL config da validare"
+
+          # Filtro exclude/file mancanti (erano skip del vecchio loop) e lista
+          # per `toolkit run preflight --batch`; /tmp/configs.txt resta per lo
+          # step advisory successivo.
+          : > /tmp/configs.batch.txt
           while IFS= read -r cfg; do
             [ -z "$cfg" ] && continue
             dir=$(basename "$(dirname "$cfg")")
@@ -125,63 +127,114 @@ jobs:
               echo "  SKIP (no dataset.yml)"
               continue
             fi
-            if [ "$YEARS" = "from-config" ]; then
-              Y=$(python3 -c "import yaml; print(','.join(str(x) for x in yaml.safe_load(open('$cfg'))['dataset']['years']))")
-            else
-              Y="$YEARS"
-            fi
-            echo "→ $cfg (years: $Y)"
+            echo "$cfg" >> /tmp/configs.batch.txt
+          done < /tmp/configs.txt
+          mv /tmp/configs.batch.txt /tmp/configs.txt
+          TOTAL=$(wc -l < /tmp/configs.txt | tr -d ' ')
+          echo "→ $TOTAL config da validare"
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "✅ Config check completato (nessuna config)"
+            exit 0
+          fi
 
-            # Gate bloccante: config + sintassi SQL, senza rete.
-            SQL_FLAG=""
-            if [ "$SQL_CHECK" = "true" ]; then
-              SQL_FLAG="--sql-check --sql-only"
-            fi
-            REPORT=$(mktemp)
-            # exit non-zero è atteso: il verdetto si legge dal JSON, perché
-            # "failed" include sia errori bloccanti sia rete/preview.
-            toolkit run preflight --config "$cfg" --years "$Y" $SQL_FLAG --json \
-              > "$REPORT" 2>/dev/null || true
+          # Gate bloccante: config + sintassi SQL, senza rete (--sql-only);
+          # SQL_CHECK=false mantiene il preflight completo con rete.
+          # Array quotati: un valore con spazi (es. years "2023, 2024") resta
+          # un singolo argomento.
+          SQL_ARGS=()
+          if [ "$SQL_CHECK" = "true" ]; then
+            SQL_ARGS=(--sql-check --sql-only)
+          fi
+          # from-config/vuoto = tutti gli anni del dataset.yml: è il default
+          # del toolkit. latest o lista esplicita si passano a --years.
+          YEAR_ARGS=()
+          if [ -n "$YEARS" ] && [ "$YEARS" != "from-config" ]; then
+            YEAR_ARGS=(--years "$YEARS")
+          fi
+          REPORT=$(mktemp)
+          # exit non-zero è atteso se una config fallisce: il verdetto è nel JSON.
+          toolkit run preflight --batch /tmp/configs.txt \
+            "${SQL_ARGS[@]}" "${YEAR_ARGS[@]}" --json \
+            > "$REPORT" 2>/dev/null || true
 
-            if ! jq -e . "$REPORT" >/dev/null 2>&1; then
-              echo "  ⚠️  nessun report JSON (toolkit non aggiornato o errore di avvio) — non blocking"
-              WARNINGS=$((WARNINGS + 1))
-              rm -f "$REPORT"
-              continue
-            fi
-
-            # ── Sintassi SQL: deterministica, bloccante ──────────────────
-            if [ "$SQL_CHECK" = "true" ]; then
-              if [ "$(jq -r '.sql_syntax.ok' "$REPORT")" = "false" ]; then
-                echo "  ❌ SQL syntax (blocking)"
+          if ! jq -e . "$REPORT" >/dev/null 2>&1; then
+            # Toolkit senza `preflight --batch` (versioni < toolkit#608) o
+            # avvio fallito: fallback al loop per-config del gate. Con
+            # SQL_CHECK attivo la mancanza di report è bloccante (fail-closed):
+            # un gate SQL che sparisce in silenzio sarebbe un passe-partout.
+            echo "→ nessun report batch (toolkit senza --batch o avvio fallito): fallback per-config"
+            rm -f "$REPORT"
+            while IFS= read -r cfg; do
+              [ -z "$cfg" ] && continue
+              REPORT=$(mktemp)
+              toolkit run preflight --config "$cfg" \
+                "${SQL_ARGS[@]}" "${YEAR_ARGS[@]}" --json \
+                > "$REPORT" 2>/dev/null || true
+              if ! jq -e . "$REPORT" >/dev/null 2>&1; then
+                if [ "$SQL_CHECK" = "true" ]; then
+                  echo "❌ $cfg: nessun report JSON (gate SQL non verificabile) — bloccante"
+                  SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
+                else
+                  echo "⚠️  $cfg: nessun report JSON (toolkit o errore di avvio) — non blocking"
+                  WARNINGS=$((WARNINGS + 1))
+                fi
+                rm -f "$REPORT"
+                continue
+              fi
+              if [ "$SQL_CHECK" = "true" ] && [ "$(jq -r '.sql_syntax.ok' "$REPORT")" = "false" ]; then
+                echo "❌ $cfg SQL syntax (blocking)"
                 jq -r '.sql_syntax.errors[]? | "     ✗ " + .' "$REPORT"
                 SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
                 rm -f "$REPORT"
                 continue
               fi
-              CHECKED=$(jq -r '.sql_syntax.checked | length' "$REPORT")
-              echo "  ✅ SQL syntax ($CHECKED file)"
-              SKIPPED=$(jq -r '.sql_syntax.skipped[]?' "$REPORT")
-              if [ -n "$SKIPPED" ]; then
-                echo "$SKIPPED" | sed 's/^/     ⏭ non verificabile: /'
+              if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
+                echo "⚠️  $cfg preflight non deterministico fallito (fonte/config) — non blocking"
+                jq -r '.config_check.errors[]? | "     ✗ config: " + .' "$REPORT"
+                UNREACHABLE=$(jq -r '[.sources[] | select(.reachable == false)] | length' "$REPORT")
+                if [ "$UNREACHABLE" -gt 0 ]; then
+                  echo "     ⚠ fonti non raggiungibili: $UNREACHABLE"
+                fi
+                WARNINGS=$((WARNINGS + 1))
+              else
+                echo "✅ $cfg OK"
               fi
+              rm -f "$REPORT"
+            done < /tmp/configs.txt
+          else
+            # ── Sintassi SQL: deterministica, bloccante ──────────────────
+            if [ "$SQL_CHECK" = "true" ]; then
+              BAD=$(jq -r '.rows[] | select(.sql_syntax_ok == false) | .config' "$REPORT")
+              while IFS= read -r cfg; do
+                [ -z "$cfg" ] && continue
+                echo "❌ $cfg SQL syntax (blocking)"
+                # Dettaglio errori dal report per-config (solo config rotte).
+                toolkit run preflight --config "$cfg" --sql-check --sql-only --json 2>/dev/null \
+                  | jq -r '.sql_syntax.errors[]? | "     ✗ " + .' || true
+                SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
+              done <<< "$BAD"
+              OK_SQL=$(jq -r '[.rows[] | select(.sql_syntax_ok == true)] | length' "$REPORT")
+              echo "✅ SQL syntax ok: $OK_SQL config"
             fi
 
             # ── Rete/config/preview: non deterministico, advisory ────────
-            if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
-              echo "  ⚠️  preflight non deterministico fallito (fonte/config) — non blocking"
-              jq -r '.config_check.errors[]? | "     ✗ config: " + .' "$REPORT"
-              UNREACHABLE=$(jq -r '[.sources[] | select(.reachable == false)] | length' "$REPORT")
-              if [ "$UNREACHABLE" -gt 0 ]; then
+            WARN=$(jq -r '.rows[] | select(.status != "SUCCESS") | select(.sql_syntax_ok != false) | .config' "$REPORT")
+            while IFS= read -r cfg; do
+              [ -z "$cfg" ] && continue
+              echo "⚠️  $cfg preflight non deterministico fallito (fonte/config) — non blocking"
+              # config_check è deterministico: dettaglio dal preflight offline.
+              toolkit run preflight --config "$cfg" --sql-only --json 2>/dev/null \
+                | jq -r '.config_check.errors[]? | "     ✗ config: " + .' || true
+              UNREACHABLE=$(jq -r --arg c "$cfg" '.rows[] | select(.config == $c) | .sources_unreachable // 0' "$REPORT" | head -1)
+              if [ "${UNREACHABLE:-0}" -gt 0 ]; then
                 echo "     ⚠ fonti non raggiungibili: $UNREACHABLE"
               fi
               WARNINGS=$((WARNINGS + 1))
-            else
-              echo "  ✅ OK"
-            fi
-
-            rm -f "$REPORT"
-          done < /tmp/configs.txt
+            done <<< "$WARN"
+            PASSED=$(jq -r '[.rows[] | select(.status == "SUCCESS")] | length' "$REPORT")
+            echo "✅ Preflight OK: $PASSED config"
+          fi
+          rm -f "$REPORT"
 
           if [ "$SYNTAX_ERRORS" -gt 0 ]; then
             echo "❌ $SYNTAX_ERRORS config con errori di sintassi SQL (blocking)"
@@ -198,26 +251,21 @@ jobs:
         continue-on-error: true
         env:
           YEARS: ${{ inputs.years }}
-          EXCLUDE: ${{ inputs.exclude }}
           TOOLKIT_ALLOW_SCRIPT_SOURCE: "1"
         run: |
           ADVISORY=0
+          YEAR_ARGS=()
+          if [ -n "$YEARS" ] && [ "$YEARS" != "from-config" ]; then
+            YEAR_ARGS=(--years "$YEARS")
+          fi
           while IFS= read -r cfg; do
             [ -z "$cfg" ] && continue
-            dir=$(basename "$(dirname "$cfg")")
-            if [ -n "$EXCLUDE" ] && echo "$dir" | grep -qE "$EXCLUDE"; then
-              continue
-            fi
-            [ -f "$cfg" ] || continue
-            if [ "$YEARS" = "from-config" ]; then
-              Y=$(python3 -c "import yaml; print(','.join(str(x) for x in yaml.safe_load(open('$cfg'))['dataset']['years']))")
-            else
-              Y="$YEARS"
-            fi
             REPORT=$(mktemp)
             # Timeout per config: una fonte appesa non deve tenere il job
-            # fino al timeout complessivo del workflow.
-            timeout 120 toolkit run preflight --config "$cfg" --years "$Y" --sql-check --json \
+            # fino al timeout complessivo del workflow. Il batch non si usa
+            # qui per mantenere il timeout per singola config.
+            timeout 120 toolkit run preflight --config "$cfg" \
+              "${YEAR_ARGS[@]}" --sql-check --json \
               > "$REPORT" 2>/dev/null || true
             if jq -e . "$REPORT" >/dev/null 2>&1; then
               if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
