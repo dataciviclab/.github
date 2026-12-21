@@ -20,6 +20,9 @@
 #   - datasets: selezione esplicita per dispatch (slug/path separati da virgola).
 #       Vuoto = nessuna selezione. Richiede detect-paths e un batch risolvibile.
 #       Fuori da `workflow_dispatch` è ignorato.
+#   - years: selezione anni per i comandi di run (es. "latest" o "2024,2025").
+#       Vuoto = default del repo/comando. Esportata come DCL_PIPELINE_YEARS e
+#       letta dal Makefile del template (YEARS). Validazione centralizzata qui.
 #
 # Batch selettivo (evita di rieseguire tutti i dataset a ogni merge):
 #   basta `detect-paths` + un target `run-batch` nel Makefile del repo.
@@ -59,6 +62,15 @@ on:
           `run-command` che consuma batch.txt); se la selezione non risolve
           niente o non c'è un batch, il job fallisce invece di eseguire tutto.
           Convenzione ADR-002: la normalizzazione vive nell'action condivisa.
+        default: ""
+        type: string
+      years:
+        description: >-
+          Selezione anni per i comandi di run, esportata come DCL_PIPELINE_YEARS:
+          "latest" (ultimo anno configurato di ogni dataset) oppure lista di
+          anni interi separati da virgola (es. "2024,2025"). Vuoto = default del
+          repo/comando. I repo che la espongono in workflow_dispatch la passano
+          qui; il Makefile la legge da DCL_PIPELINE_YEARS (template).
         default: ""
         type: string
       sync-pattern:
@@ -203,6 +215,26 @@ jobs:
       - name: Set extra env vars
         if: inputs.extra-env != ''
         run: echo "${{ inputs.extra-env }}" >> "$GITHUB_ENV"
+
+      # ── Selezione anni (opzionale) ──────────────────────────────────
+      # Validata qui (solo "latest" o interi separati da virgola) ed esportata
+      # come DCL_PIPELINE_YEARS per i comandi di run del repo.
+      - name: Years selection
+        if: inputs.years != ''
+        env:
+          YEARS_SELECTION: ${{ inputs.years }}
+        run: |
+          case "$YEARS_SELECTION" in
+            latest) ;;
+            *)
+              if ! printf '%s' "$YEARS_SELECTION" | grep -qE '^[0-9]+(,[0-9]+)*$'; then
+                echo "::error::years='$YEARS_SELECTION' non valido: usa 'latest' oppure anni interi separati da virgola (es. 2024,2025)."
+                exit 1
+              fi
+              ;;
+          esac
+          echo "DCL_PIPELINE_YEARS=${YEARS_SELECTION}" >> "$GITHUB_ENV"
+          echo "🗓️  years selection: ${YEARS_SELECTION}"
 
       # ── Pre-run (opzionale: codelists, bootstrap) ───────────────────
       - name: Pre-run
