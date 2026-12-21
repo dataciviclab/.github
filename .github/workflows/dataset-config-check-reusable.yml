@@ -139,24 +139,68 @@ jobs:
 
           # Gate bloccante: config + sintassi SQL, senza rete (--sql-only);
           # SQL_CHECK=false mantiene il preflight completo con rete.
-          SQL_FLAG=""
+          # Array quotati: un valore con spazi (es. years "2023, 2024") resta
+          # un singolo argomento.
+          SQL_ARGS=()
           if [ "$SQL_CHECK" = "true" ]; then
-            SQL_FLAG="--sql-check --sql-only"
+            SQL_ARGS=(--sql-check --sql-only)
           fi
           # from-config/vuoto = tutti gli anni del dataset.yml: è il default
           # del toolkit. latest o lista esplicita si passano a --years.
-          YEAR_FLAG=""
+          YEAR_ARGS=()
           if [ -n "$YEARS" ] && [ "$YEARS" != "from-config" ]; then
-            YEAR_FLAG="--years $YEARS"
+            YEAR_ARGS=(--years "$YEARS")
           fi
           REPORT=$(mktemp)
           # exit non-zero è atteso se una config fallisce: il verdetto è nel JSON.
-          toolkit run preflight --batch /tmp/configs.txt $SQL_FLAG $YEAR_FLAG --json \
+          toolkit run preflight --batch /tmp/configs.txt \
+            "${SQL_ARGS[@]}" "${YEAR_ARGS[@]}" --json \
             > "$REPORT" 2>/dev/null || true
 
           if ! jq -e . "$REPORT" >/dev/null 2>&1; then
-            echo "  ⚠️  nessun report JSON (toolkit non aggiornato o errore di avvio) — non blocking"
-            WARNINGS=$TOTAL
+            # Toolkit senza `preflight --batch` (versioni < toolkit#608) o
+            # avvio fallito: fallback al loop per-config del gate. Con
+            # SQL_CHECK attivo la mancanza di report è bloccante (fail-closed):
+            # un gate SQL che sparisce in silenzio sarebbe un passe-partout.
+            echo "→ nessun report batch (toolkit senza --batch o avvio fallito): fallback per-config"
+            rm -f "$REPORT"
+            while IFS= read -r cfg; do
+              [ -z "$cfg" ] && continue
+              REPORT=$(mktemp)
+              toolkit run preflight --config "$cfg" \
+                "${SQL_ARGS[@]}" "${YEAR_ARGS[@]}" --json \
+                > "$REPORT" 2>/dev/null || true
+              if ! jq -e . "$REPORT" >/dev/null 2>&1; then
+                if [ "$SQL_CHECK" = "true" ]; then
+                  echo "❌ $cfg: nessun report JSON (gate SQL non verificabile) — bloccante"
+                  SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
+                else
+                  echo "⚠️  $cfg: nessun report JSON (toolkit o errore di avvio) — non blocking"
+                  WARNINGS=$((WARNINGS + 1))
+                fi
+                rm -f "$REPORT"
+                continue
+              fi
+              if [ "$SQL_CHECK" = "true" ] && [ "$(jq -r '.sql_syntax.ok' "$REPORT")" = "false" ]; then
+                echo "❌ $cfg SQL syntax (blocking)"
+                jq -r '.sql_syntax.errors[]? | "     ✗ " + .' "$REPORT"
+                SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
+                rm -f "$REPORT"
+                continue
+              fi
+              if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
+                echo "⚠️  $cfg preflight non deterministico fallito (fonte/config) — non blocking"
+                jq -r '.config_check.errors[]? | "     ✗ config: " + .' "$REPORT"
+                UNREACHABLE=$(jq -r '[.sources[] | select(.reachable == false)] | length' "$REPORT")
+                if [ "$UNREACHABLE" -gt 0 ]; then
+                  echo "     ⚠ fonti non raggiungibili: $UNREACHABLE"
+                fi
+                WARNINGS=$((WARNINGS + 1))
+              else
+                echo "✅ $cfg OK"
+              fi
+              rm -f "$REPORT"
+            done < /tmp/configs.txt
           else
             # ── Sintassi SQL: deterministica, bloccante ──────────────────
             if [ "$SQL_CHECK" = "true" ]; then
@@ -210,9 +254,9 @@ jobs:
           TOOLKIT_ALLOW_SCRIPT_SOURCE: "1"
         run: |
           ADVISORY=0
-          YEAR_FLAG=""
+          YEAR_ARGS=()
           if [ -n "$YEARS" ] && [ "$YEARS" != "from-config" ]; then
-            YEAR_FLAG="--years $YEARS"
+            YEAR_ARGS=(--years "$YEARS")
           fi
           while IFS= read -r cfg; do
             [ -z "$cfg" ] && continue
@@ -220,7 +264,8 @@ jobs:
             # Timeout per config: una fonte appesa non deve tenere il job
             # fino al timeout complessivo del workflow. Il batch non si usa
             # qui per mantenere il timeout per singola config.
-            timeout 120 toolkit run preflight --config "$cfg" $YEAR_FLAG --sql-check --json \
+            timeout 120 toolkit run preflight --config "$cfg" \
+              "${YEAR_ARGS[@]}" --sql-check --json \
               > "$REPORT" 2>/dev/null || true
             if jq -e . "$REPORT" >/dev/null 2>&1; then
               if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then

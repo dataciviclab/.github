@@ -224,15 +224,22 @@ jobs:
         env:
           YEARS_SELECTION: ${{ inputs.years }}
         run: |
+          VALID=0
           case "$YEARS_SELECTION" in
-            latest) ;;
+            latest) VALID=1 ;;
             *)
-              if ! printf '%s' "$YEARS_SELECTION" | grep -qE '^[0-9]+(,[0-9]+)*$'; then
-                echo "::error::years='$YEARS_SELECTION' non valido: usa 'latest' oppure anni interi separati da virgola (es. 2024,2025)."
-                exit 1
+              # Validazione sull'intera stringa (niente newline/CR: GITHUB_ENV
+              # è line-oriented e un a-capo inietterebbe altre variabili).
+              if [[ "$YEARS_SELECTION" != *$'\n'* && "$YEARS_SELECTION" != *$'\r'* ]] \
+                && [[ "$YEARS_SELECTION" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+                VALID=1
               fi
               ;;
           esac
+          if [ "$VALID" != "1" ]; then
+            echo "::error::years='$YEARS_SELECTION' non valido: usa 'latest' oppure anni interi separati da virgola (es. 2024,2025)."
+            exit 1
+          fi
           echo "DCL_PIPELINE_YEARS=${YEARS_SELECTION}" >> "$GITHUB_ENV"
           echo "🗓️  years selection: ${YEARS_SELECTION}"
 
