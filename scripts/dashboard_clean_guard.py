@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""Guard CI: congela nuove dipendenze CLEAN nelle dashboard Streamlit.
+
+Scansiona il codice delle dashboard (``dashboard/**/*.py``; per lab-dashboard
+``sources.py`` + ``pages/**/*.py`` + ``app.py``) e segnala accessi diretti o
+indiretti a CLEAN non ammessi dall'allowlist centrale.
+
+Riconosce:
+- import diretti e aliasati da ``lab_connectors.duckdb.queries``;
+- ``https_url("clean")`` / ``resolve("clean_parquet")`` e URL diretti;
+- wrapper CLEAN locali (es. ``sources.query``) anche importati con alias.
+
+Le eccezioni sono esplicite in ``dashboard_clean_allowlist.json``. Ogni voce
+deve avere ``kind: temporary|authorized``; le temporanee richiedono
+``exit_criterion``. Un nuovo file o pattern non in allowlist fa fallire il job.
+
+Uso:
+    python dashboard_clean_guard.py --root . --repo dataciviclab/<repo> \\
+        [--allowlist dashboard_clean_allowlist.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+_FORBIDDEN_NAMES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("query_clean", re.compile(r"query_clean")),
+    ("load_clean", re.compile(r"load_clean")),
+    ("count_rows", re.compile(r"count_rows")),
+    ("clean_parquet", re.compile(r"clean_parquet")),
+    ("CLEAN_BUCKET", re.compile(r"\bCLEAN_BUCKET\b")),
+    ("clean_url", re.compile(r"clean_url")),
+    ("signed_url", re.compile(r"\bsigned_url\b")),
+)
+_DIRECT_CLEAN_URL = re.compile(r"(?:https?://|gs://)[^\"'\s]*dataciviclab-clean")
+_SKIP_PARTS = {"tests", "__pycache__", ".venv", "node_modules"}
+
+
+def _forbidden_label(name: str) -> str | None:
+    for label, rx in _FORBIDDEN_NAMES:
+        if rx.search(name):
+            return label
+    return None
+
+
+def _is_test_path(path: Path) -> bool:
+    return any(part in _SKIP_PARTS for part in path.parts) or path.name.startswith("test_")
+
+
+def dashboard_files(root: Path) -> list[Path]:
+    """File Python delle dashboard del repo (senza test)."""
+    dash = root / "dashboard"
+    if dash.is_dir():
+        files = list(dash.rglob("*.py"))
+    elif (root / "sources.py").is_file() and (root / "pages").is_dir():
+        files = [root / "sources.py", root / "app.py", *(root / "pages").rglob("*.py")]
+    else:
+        return []
+    return sorted(p for p in files if p.is_file() and not _is_test_path(p.relative_to(root)))
+
+
+def _sources_file(root: Path) -> Path | None:
+    for candidate in (root / "dashboard" / "sources.py", root / "sources.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _import_aliases(tree: ast.AST) -> dict[str, str]:
+    """Alias locale → pattern vietato (import diretti o aliasati)."""
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
+                if label:
+                    aliases[alias.asname or alias.name] = label
+    return aliases
+
+
+def _body_has_clean(node: ast.AST, aliases: dict[str, str], clean_funcs: set[str]) -> bool:
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            if child.id in aliases or child.id in clean_funcs or _forbidden_label(child.id):
+                return True
+        elif isinstance(child, ast.Attribute):
+            if _forbidden_label(child.attr):
+                return True
+        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
+            if _DIRECT_CLEAN_URL.search(child.value):
+                return True
+        elif isinstance(child, ast.Call):
+            fname = child.func.id if isinstance(child.func, ast.Name) else (
+                child.func.attr if isinstance(child.func, ast.Attribute) else ""
+            )
+            args = [*child.args, *(kw.value for kw in child.keywords)]
+            consts = [a.value for a in args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if fname == "https_url" and any(c == "clean" for c in consts):
+                return True
+            if fname in ("https_url", "resolve") and any("clean_parquet" in c for c in consts):
+                return True
+    return False
+
+
+def clean_exports(root: Path) -> set[str]:
+    """Funzioni top-level di sources.py che raggiungono CLEAN (anche via wrapper)."""
+    sp = _sources_file(root)
+    if sp is None:
+        return set()
+    try:
+        tree = ast.parse(sp.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return set()
+    aliases = _import_aliases(tree)
+    funcs = {
+        n.name: n
+        for n in tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    clean: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, fn in funcs.items():
+            if name in clean:
+                continue
+            if _body_has_clean(fn, aliases, clean):
+                clean.add(name)
+                changed = True
+    return clean
+
+
+def _local_source_imports(
+    tree: ast.AST, clean_funcs: set[str]
+) -> tuple[dict[str, str], set[str]]:
+    """Alias di symbol/moduli ``sources`` che puntano a wrapper CLEAN."""
+    symbol_aliases: dict[str, str] = {}
+    module_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "sources":
+            for alias in node.names:
+                if alias.name in clean_funcs:
+                    symbol_aliases[alias.asname or alias.name] = "clean_wrapper"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "sources":
+                    module_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            value = node.value
+            if (isinstance(value, ast.Name) and value.id in symbol_aliases) or (
+                isinstance(value, ast.Attribute)
+                and value.attr in clean_funcs
+                and isinstance(value.value, ast.Name)
+                and value.value.id in module_aliases
+            ):
+                symbol_aliases[node.targets[0].id] = "clean_wrapper"
+    return symbol_aliases, module_aliases
+
+
+def scan_file(
+    path: Path,
+    root: Path,
+    *,
+    clean_funcs: set[str] | None = None,
+    is_sources: bool = False,
+) -> list[dict[str, Any]]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as exc:
+        line = exc.lineno or 1
+        return [
+            {
+                "path": path.relative_to(root).as_posix(),
+                "line": line,
+                "pattern": "syntax_error",
+                "text": f"SyntaxError: {exc.msg}",
+            }
+        ]
+    lines = text.splitlines()
+    aliases = _import_aliases(tree)
+    clean_funcs = clean_funcs or set()
+    local_symbols, source_modules = (
+        ({}, set()) if is_sources else _local_source_imports(tree, clean_funcs)
+    )
+    seen: set[tuple[int, str]] = set()
+    findings: list[dict[str, Any]] = []
+
+    def add(node: ast.AST, label: str) -> None:
+        lineno = getattr(node, "lineno", 1)
+        key = (lineno, label)
+        if key in seen:
+            return
+        seen.add(key)
+        raw = lines[lineno - 1].strip() if 0 < lineno <= len(lines) else ""
+        findings.append(
+            {
+                "path": path.relative_to(root).as_posix(),
+                "line": lineno,
+                "pattern": label,
+                "text": raw[:160],
+            }
+        )
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
+                if label:
+                    add(node, label)
+                if (
+                    not is_sources
+                    and node.module == "sources"
+                    and (alias.name in clean_funcs or (alias.name == "*" and clean_funcs))
+                ):
+                    add(node, "clean_wrapper")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
+                if label:
+                    add(node, label)
+        elif isinstance(node, ast.Name):
+            label = aliases.get(node.id) or _forbidden_label(node.id)
+            if label:
+                add(node, label)
+            if node.id in local_symbols:
+                add(node, local_symbols[node.id])
+        elif isinstance(node, ast.Attribute):
+            label = _forbidden_label(node.attr)
+            if label:
+                add(node, label)
+            if (
+                not is_sources
+                and isinstance(node.value, ast.Name)
+                and node.value.id in source_modules
+                and node.attr in clean_funcs
+            ):
+                add(node, "clean_wrapper")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if _DIRECT_CLEAN_URL.search(node.value):
+                add(node, "dataciviclab-clean")
+        elif isinstance(node, ast.Call):
+            fname = (
+                node.func.id
+                if isinstance(node.func, ast.Name)
+                else node.func.attr
+                if isinstance(node.func, ast.Attribute)
+                else ""
+            )
+            args = [*node.args, *(kw.value for kw in node.keywords)]
+            consts = [a.value for a in args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if fname == "https_url" and any(c == "clean" for c in consts):
+                add(node, "https_url_clean")
+            if fname == "https_url" and any("clean_parquet" in c for c in consts):
+                add(node, "clean_parquet")
+            if fname == "resolve" and any(c == "clean_parquet" for c in consts):
+                add(node, "clean_parquet")
+    return findings
+
+
+def scan(
+    root: Path,
+    *,
+    repo: str = "",
+    allowlist: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Ritorna ``(ammessi, vietati)``."""
+    exceptions = (allowlist or {}).get("exceptions") or []
+
+    def allowed(finding: dict[str, Any]) -> bool:
+        for entry in exceptions:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("repo") not in ("", "*", repo):
+                continue
+            if entry.get("path") not in ("*", finding["path"]):
+                continue
+            if entry.get("pattern") not in ("*", finding["pattern"]):
+                continue
+            return True
+        return False
+
+    exports = clean_exports(root)
+    sources = _sources_file(root)
+    ok: list[dict[str, Any]] = []
+    bad: list[dict[str, Any]] = []
+    for path in dashboard_files(root):
+        is_sources = sources is not None and path.resolve() == sources.resolve()
+        for finding in scan_file(
+            path, root, clean_funcs=exports, is_sources=is_sources
+        ):
+            (ok if allowed(finding) else bad).append(finding)
+    return ok, bad
+
+
+def load_allowlist(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {"exceptions": []}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("exceptions"), list):
+        raise TypeError(f"allowlist non valida: {path}")
+    for index, entry in enumerate(data["exceptions"]):
+        if not isinstance(entry, dict):
+            raise TypeError(f"allowlist non valida: exceptions[{index}] non oggetto")
+        for key in ("repo", "path", "pattern", "reason"):
+            if not isinstance(entry.get(key), str) or not entry[key].strip():
+                raise ValueError(f"allowlist non valida: exceptions[{index}] manca {key}")
+        kind = entry.get("kind")
+        if kind not in ("temporary", "authorized"):
+            raise ValueError(
+                f"allowlist non valida: exceptions[{index}] kind deve essere temporary|authorized"
+            )
+        if kind == "temporary" and (
+            not isinstance(entry.get("exit_criterion"), str)
+            or not entry["exit_criterion"].strip()
+        ):
+            raise ValueError(
+                f"allowlist non valida: exceptions[{index}] temporanea senza exit_criterion"
+            )
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Guard CLEAN nelle dashboard")
+    parser.add_argument("--root", default=".", help="radice del repo consumer")
+    parser.add_argument("--repo", default="", help="full repo name (es. dataciviclab/x)")
+    parser.add_argument("--allowlist", default="", help="file JSON eccezioni")
+    args = parser.parse_args(argv)
+
+    root = Path(args.root).resolve()
+    allowlist_path = Path(args.allowlist) if args.allowlist else None
+    try:
+        allowlist = load_allowlist(allowlist_path)
+    except Exception as exc:  # noqa: BLE001
+        print(f"::error::dashboard clean guard: {exc}", file=sys.stderr)
+        return 2
+
+    files = dashboard_files(root)
+    if not files:
+        print("dashboard clean guard: nessuna dashboard nel repo, skip")
+        return 0
+
+    ok, bad = scan(root, repo=args.repo, allowlist=allowlist)
+    if bad:
+        print(
+            f"dashboard clean guard: {len(bad)} accessi CLEAN non ammessi "
+            f"(repo={args.repo or root.name})",
+            file=sys.stderr,
+        )
+        for f in bad:
+            print(
+                f"  {f['path']}:{f['line']} [{f['pattern']}] {f['text']}",
+                file=sys.stderr,
+            )
+        print(
+            "Usa registry/MART o signed URL; se è un'eccezione transitoria "
+            "aggiungila a dashboard_clean_allowlist.json con kind/exit_criterion.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"dashboard clean guard: OK ({len(files)} file, "
+        f"{len(ok)} accessi CLEAN coperti da allowlist)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,750 @@
+{
+  "schema_version": 2,
+  "note": "Eccezioni transitorie Fase 0 (kind=temporary, con exit_criterion). Nessun nuovo accesso CLEAN senza aggiornare questa allowlist; authorized solo per uso approvato (es. SQL page condivisa/lab-dashboard).",
+  "exceptions": [
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/pages/03_esplorazione/Scheda_CIG.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/pages/03_esplorazione/Scheda_SA.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/02_Articolo.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/03_Giurisprudenza.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/04_Revisioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/05_Citazioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/08_Giudici.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/pages/09_Sentenze.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_parquet",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_url",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
+      "pattern": "https_url_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
+      "pattern": "load_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/pages/02_Spread.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/pages/05_Trend_Storico.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/pages/06_FPI.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/pages/02_Esiti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/pages/03_Appalti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/pages/04_Scheda_Sede.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/pages/06_Mezzi_Definizione.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-statistiche",
+      "path": "dashboard/pages/02_Distretti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-statistiche",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/gu-monitor",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/gu-monitor",
+      "path": "dashboard/pages/02_Normativi.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/gu-monitor",
+      "path": "dashboard/pages/03_Sezioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/gu-monitor",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/inpa-reclutamento",
+      "path": "dashboard/pages/03_Cerca.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/inpa-reclutamento",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "pages/01_Dataset_Explorer.py",
+      "pattern": "clean_parquet",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "pages/01_Dataset_Explorer.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "pages/01_Dataset_Explorer.py",
+      "pattern": "https_url_clean",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "sources.py",
+      "pattern": "CLEAN_BUCKET",
+      "kind": "temporary",
+      "reason": "lab-dashboard: verify_parquet/Query SQL temporanei",
+      "exit_criterion": "Fase 3: query migrata a MART o signed URL autorizzato; rimuovere la voce (authorized solo se approvato)"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "sources.py",
+      "pattern": "clean_parquet",
+      "kind": "temporary",
+      "reason": "lab-dashboard: verify_parquet/Query SQL temporanei",
+      "exit_criterion": "Fase 3: query migrata a MART o signed URL autorizzato; rimuovere la voce (authorized solo se approvato)"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "sources.py",
+      "pattern": "https_url_clean",
+      "kind": "temporary",
+      "reason": "lab-dashboard: verify_parquet/Query SQL temporanei",
+      "exit_criterion": "Fase 3: query migrata a MART o signed URL autorizzato; rimuovere la voce (authorized solo se approvato)"
+    },
+    {
+      "repo": "dataciviclab/oecd-benchmark",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/oecd-benchmark",
+      "path": "dashboard/pages/02_Emissioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/oecd-benchmark",
+      "path": "dashboard/pages/05_Istruzione.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/oecd-benchmark",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/02_Scadenze.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/03_Missioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/04_Gare.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/05_Pagamenti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/pages/06_Scheda_CUP.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-politica",
+      "path": "dashboard/pages/02_Rappresentante.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-politica",
+      "path": "dashboard/sources.py",
+      "pattern": "load_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/02_Scheda_Ente.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/03_Enti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/03_Enti.py",
+      "pattern": "load_clean",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/04_Saldo.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/05_Territorio.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/06_Voci_Bilancio.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/pages/07_Trend.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/02_Territorio.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/03_Fonti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/04_Esecuzione.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/05_Grandi_Opere.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/pages/06_Scheda_CUP.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/opere-pubbliche",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/partecipate-monitor",
+      "path": "dashboard/pages/02_Scheda_Entita.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/partecipate-monitor",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_parquet",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/partecipate-monitor",
+      "path": "dashboard/sources.py",
+      "pattern": "https_url_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/pages/02_Mappa.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/pages/04_Detenzioni.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/project-template",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/project-template",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "template dashboard non ancora MART-first",
+      "exit_criterion": "template aggiornato a MART-first; rimuovere la voce e riscaffoldare"
+    },
+    {
+      "repo": "dataciviclab/rna-aiuti-stato",
+      "path": "dashboard/pages/01_Overview.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/rna-aiuti-stato",
+      "path": "dashboard/pages/04_Cerca.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/rna-aiuti-stato",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/02_Famiglie.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/02_Famiglie.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/03_Emendamenti.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/03_Emendamenti.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/07_Scheda_Atto.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/pages/07_Scheda_Atto.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/senato-akn",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/01_Panoramica.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/02_Anagrafe.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/03_Trasparenza.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/04_Programmi.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/05_CinquePerMille.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/06_Scheda_ETS.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/pages/12_Cooperazione.py",
+      "pattern": "clean_wrapper",
+      "kind": "temporary",
+      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
+      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "query_clean",
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    }
+  ]
+}

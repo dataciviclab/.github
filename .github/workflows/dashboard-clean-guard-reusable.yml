@@ -1,0 +1,32 @@
+name: Dashboard CLEAN Guard (reusable)
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  clean-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout guard centrale
+        uses: actions/checkout@v7
+        with:
+          repository: dataciviclab/.github
+          ref: main
+          path: .dcl-github
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verifica accessi CLEAN nelle dashboard
+        run: |
+          python .dcl-github/scripts/dashboard_clean_guard.py \
+            --root . \
+            --repo "${{ github.repository }}" \
+            --allowlist .dcl-github/scripts/dashboard_clean_allowlist.json
