@@ -100,6 +100,27 @@ def _canonical_call_name(node: ast.Call, helper_aliases: dict[str, str]) -> str:
     return helper_aliases.get(raw, raw)
 
 
+def _symbol_of(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
+    """Nome della funzione/classe che contiene il nodo (o ``<module>``)."""
+    cur = node
+    while cur in parents:
+        parent = parents[cur]
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return parent.name
+        if isinstance(parent, ast.Module):
+            break
+        cur = parent
+    return "<module>"
+
+
+def _context_of(node: ast.AST) -> str:
+    """Rappresentazione AST stabile del nodo, senza numeri di riga."""
+    try:
+        return ast.unparse(node)
+    except (AttributeError, RecursionError, TypeError, ValueError):
+        return ""
+
+
 def dashboard_files(root: Path) -> list[Path]:
     """File Python delle dashboard del repo (senza test)."""
     dash = root / "dashboard"
@@ -169,7 +190,7 @@ def _body_has_clean(
     return False
 
 def clean_exports(root: Path) -> set[str]:
-    """Funzioni top-level di sources.py che raggiungono CLEAN (anche via wrapper)."""
+    """Nomi top-level di sources.py (funzioni e variabili) che raggiungono CLEAN."""
     sp = _sources_file(root)
     if sp is None:
         return set()
@@ -184,6 +205,14 @@ def clean_exports(root: Path) -> set[str]:
         for n in tree.body
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+    assigns: list[tuple[list[str], ast.AST]] = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets = [n.id for n in node.targets if isinstance(n, ast.Name)]
+            if targets:
+                assigns.append((targets, node.value))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
+            assigns.append(([node.target.id], node.value))
     clean: set[str] = set()
     changed = True
     while changed:
@@ -194,8 +223,13 @@ def clean_exports(root: Path) -> set[str]:
             if _body_has_clean(fn, aliases, clean, helpers):
                 clean.add(name)
                 changed = True
+        for targets, value in assigns:
+            if all(target in clean for target in targets):
+                continue
+            if _body_has_clean(value, aliases, clean, helpers):
+                clean.update(targets)
+                changed = True
     return clean
-
 
 def _local_source_imports(
     tree: ast.AST, clean_funcs: set[str]
@@ -245,18 +279,23 @@ def scan_file(
             }
         ]
     lines = text.splitlines()
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
     aliases = _import_aliases(tree)
     helper_aliases = _helper_aliases(tree)
     clean_funcs = clean_funcs or set()
     local_symbols, source_modules = (
         ({}, set()) if is_sources else _local_source_imports(tree, clean_funcs)
     )
-    seen: set[tuple[int, str]] = set()
+    seen: set[tuple[int, str, str]] = set()
     findings: list[dict[str, Any]] = []
 
     def add(node: ast.AST, label: str) -> None:
         lineno = getattr(node, "lineno", 1)
-        key = (lineno, label)
+        context = _context_of(node)
+        key = (lineno, label, context)
         if key in seen:
             return
         seen.add(key)
@@ -267,6 +306,8 @@ def scan_file(
                 "line": lineno,
                 "pattern": label,
                 "text": raw[:160],
+                "symbol": _symbol_of(node, parents),
+                "context": context,
             }
         )
 
@@ -324,6 +365,16 @@ def scan_file(
     return findings
 
 
+def _entry_matches(entry: dict[str, Any], finding: dict[str, Any], repo: str) -> bool:
+    return (
+        entry.get("repo") in ("", "*", repo)
+        and entry.get("path") in ("*", finding["path"])
+        and entry.get("pattern") in ("*", finding["pattern"])
+        and entry.get("symbol") in ("*", finding["symbol"])
+        and entry.get("context") in ("*", finding["context"])
+    )
+
+
 def scan(
     root: Path,
     *,
@@ -331,18 +382,20 @@ def scan(
     allowlist: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Ritorna ``(ammessi, vietati)``."""
-    exceptions = (allowlist or {}).get("exceptions") or []
+    exceptions = [e for e in (allowlist or {}).get("exceptions") or [] if isinstance(e, dict)]
+    remaining: dict[int, int] = {}
+    for index, entry in enumerate(exceptions):
+        count = entry.get("occurrences", 1)
+        if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+            remaining[index] = count
 
     def allowed(finding: dict[str, Any]) -> bool:
-        for entry in exceptions:
-            if not isinstance(entry, dict):
+        for index, entry in enumerate(exceptions):
+            if remaining.get(index, 0) <= 0:
                 continue
-            if entry.get("repo") not in ("", "*", repo):
+            if not _entry_matches(entry, finding, repo):
                 continue
-            if entry.get("path") not in ("*", finding["path"]):
-                continue
-            if entry.get("pattern") not in ("*", finding["pattern"]):
-                continue
+            remaining[index] -= 1
             return True
         return False
 
@@ -368,9 +421,18 @@ def load_allowlist(path: Path | None) -> dict[str, Any]:
     for index, entry in enumerate(data["exceptions"]):
         if not isinstance(entry, dict):
             raise TypeError(f"allowlist non valida: exceptions[{index}] non oggetto")
-        for key in ("repo", "path", "pattern", "reason"):
+        for key in ("repo", "path", "pattern", "symbol", "context", "reason"):
             if not isinstance(entry.get(key), str) or not entry[key].strip():
                 raise ValueError(f"allowlist non valida: exceptions[{index}] manca {key}")
+        occurrences = entry.get("occurrences")
+        if (
+            not isinstance(occurrences, int)
+            or isinstance(occurrences, bool)
+            or occurrences < 1
+        ):
+            raise ValueError(
+                f"allowlist non valida: exceptions[{index}] occurrences deve essere int >= 1"
+            )
         kind = entry.get("kind")
         if kind not in ("temporary", "authorized"):
             raise ValueError(

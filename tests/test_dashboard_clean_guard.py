@@ -35,52 +35,49 @@ def test_nuovo_accesso_clean_fallisce(tmp_path: Path) -> None:
 @pytest.mark.policy
 def test_eccezione_allowlist_motivata_passa(tmp_path: Path) -> None:
     root = _repo(tmp_path, 'url = https_url("clean", "clean_parquet", slug="x")\n')
+    base_findings = guard.scan(root, repo="dataciviclab/demo")[1]
     allow = {
         "exceptions": [
             {
                 "repo": "dataciviclab/demo",
-                "path": "dashboard/sources.py",
-                "pattern": "https_url_clean",
+                "path": f["path"],
+                "pattern": f["pattern"],
+                "symbol": f["symbol"],
+                "context": f["context"],
+                "occurrences": 1,
                 "reason": "migrazione dashboard in corso",
                 "kind": "temporary",
                 "exit_criterion": "dashboard migrata a MART o deprecata",
-            },
-            {
-                "repo": "dataciviclab/demo",
-                "path": "dashboard/sources.py",
-                "pattern": "clean_parquet",
-                "reason": "migrazione dashboard in corso",
-                "kind": "temporary",
-                "exit_criterion": "dashboard migrata a MART o deprecata",
-            },
+            }
+            for f in base_findings
         ]
     }
     ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
     assert not bad
-    assert len(ok) == 2
+    assert len(ok) == len(base_findings) == 2
 
 
 @pytest.mark.policy
 def test_allowlist_non_copre_altro_repo_o_file(tmp_path: Path) -> None:
     root = _repo(tmp_path, "from lab_connectors.duckdb.queries import load_clean\n")
-    allow = {
-        "exceptions": [
-            {
-                "repo": "dataciviclab/altro",
-                "path": "dashboard/sources.py",
-                "pattern": "load_clean",
-                "reason": "x",
-                "kind": "temporary",
-                "exit_criterion": "dashboard deprecata",
-            }
-        ]
+    finding = guard.scan(root, repo="dataciviclab/demo")[1][0]
+    entry = {
+        "repo": "dataciviclab/altro",
+        "path": finding["path"],
+        "pattern": finding["pattern"],
+        "symbol": finding["symbol"],
+        "context": finding["context"],
+        "occurrences": 1,
+        "reason": "x",
+        "kind": "temporary",
+        "exit_criterion": "dashboard deprecata",
     }
+    allow = {"exceptions": [entry]}
     _ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
     assert [f["pattern"] for f in bad] == ["load_clean"]
     new_file = root / "dashboard" / "pages.py"
     new_file.write_text("query_clean()\n", encoding="utf-8")
-    allow["exceptions"][0]["repo"] = "dataciviclab/demo"
-    allow["exceptions"][0]["pattern"] = "load_clean"
+    entry["repo"] = "dataciviclab/demo"
     _ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
     assert [f["path"] for f in bad] == ["dashboard/pages.py"]
 
@@ -148,32 +145,33 @@ def test_wrapper_indiretto_da_sources_con_alias(tmp_path: Path) -> None:
 
 @pytest.mark.contract
 def test_allowlist_richiede_kind_ed_exit_criterion(tmp_path: Path) -> None:
+    common = {
+        "repo": "dataciviclab/demo",
+        "path": "dashboard/sources.py",
+        "pattern": "query_clean",
+        "symbol": "<module>",
+        "context": "from x import query_clean",
+        "occurrences": 1,
+        "reason": "x",
+    }
     bad = tmp_path / "bad.json"
-    bad.write_text(
-        json.dumps(
-            {
-                "exceptions": [
-                    {
-                        "repo": "dataciviclab/demo",
-                        "path": "dashboard/sources.py",
-                        "pattern": "query_clean",
-                        "reason": "x",
-                        "kind": "temporary",
-                    }
-                ]
-            }
-        )
-    )
+    bad.write_text(json.dumps({"exceptions": [{**common, "kind": "temporary"}]}))
     with pytest.raises(ValueError, match="exit_criterion"):
         guard.load_allowlist(bad)
+    missing_context = tmp_path / "missing.json"
+    entry = {k: v for k, v in common.items() if k != "context"}
+    missing_context.write_text(
+        json.dumps({"exceptions": [{**entry, "kind": "authorized"}]})
+    )
+    with pytest.raises(ValueError, match="context"):
+        guard.load_allowlist(missing_context)
     ok = tmp_path / "ok.json"
     ok.write_text(
         json.dumps(
             {
                 "exceptions": [
                     {
-                        "repo": "dataciviclab/demo",
-                        "path": "dashboard/sources.py",
+                        **common,
                         "pattern": "signed_url",
                         "reason": "accesso autorizzato SQL condivisa",
                         "kind": "authorized",
@@ -260,5 +258,81 @@ def test_wrapper_in_sources_con_alias_helper_propaga_alla_pagina(tmp_path: Path)
     _ok, bad = guard.scan(root, repo="dataciviclab/demo")
     assert any(
         f["path"] == "dashboard/pages/01.py" and f["pattern"] == "clean_wrapper"
+        for f in bad
+    )
+
+
+@pytest.mark.policy
+def test_allowlist_non_ammette_nuovo_accesso_stesso_pattern(tmp_path: Path) -> None:
+    root = _repo(tmp_path, "from lab_connectors.duckdb.queries import query_clean\n")
+    finding = guard.scan(root, repo="dataciviclab/demo")[1][0]
+    entry = {
+        "repo": "dataciviclab/demo",
+        "path": finding["path"],
+        "pattern": finding["pattern"],
+        "symbol": finding["symbol"],
+        "context": finding["context"],
+        "occurrences": 1,
+        "reason": "x",
+        "kind": "temporary",
+        "exit_criterion": "dashboard deprecata",
+    }
+    allow = {"exceptions": [entry]}
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == 1 and not bad
+
+    # nuovo accesso per un altro dataset nello stesso file/pattern
+    (root / "dashboard" / "sources.py").write_text(
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "X = query_clean('altro_dataset', 'select 1', [2026])\n",
+        encoding="utf-8",
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(bad) == 1
+    assert bad[0]["pattern"] == "query_clean"
+
+
+@pytest.mark.policy
+def test_allowlist_occurrences_blocca_duplicato_identico(tmp_path: Path) -> None:
+    body = "from lab_connectors.duckdb.queries import query_clean\n"
+    root = _repo(tmp_path, body)
+    finding = guard.scan(root, repo="dataciviclab/demo")[1][0]
+    allow = {
+        "exceptions": [
+            {
+                "repo": "dataciviclab/demo",
+                "path": finding["path"],
+                "pattern": finding["pattern"],
+                "symbol": finding["symbol"],
+                "context": finding["context"],
+                "occurrences": 1,
+                "reason": "x",
+                "kind": "temporary",
+                "exit_criterion": "dashboard deprecata",
+            }
+        ]
+    }
+    (root / "dashboard" / "sources.py").write_text(body + body, encoding="utf-8")
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == 1 and len(bad) == 1
+
+
+@pytest.mark.policy
+def test_clean_exports_segue_variabile_modulo_e_pagina(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / "dashboard" / "pages").mkdir(parents=True)
+    (root / "dashboard" / "sources.py").write_text(
+        "from lab_connectors.gcs.paths import https_url\n"
+        "URL = https_url('clean', 'clean_parquet', slug='x')\n"
+        "def q():\n"
+        "    return URL\n",
+        encoding="utf-8",
+    )
+    page = root / "dashboard" / "pages" / "nuova.py"
+    page.write_text("from sources import URL\nX = URL\n", encoding="utf-8")
+    assert guard.clean_exports(root) == {"URL", "q"}
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert any(
+        f["path"] == "dashboard/pages/nuova.py" and f["pattern"] == "clean_wrapper"
         for f in bad
     )
