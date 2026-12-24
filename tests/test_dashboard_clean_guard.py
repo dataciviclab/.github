@@ -183,3 +183,61 @@ def test_allowlist_richiede_kind_ed_exit_criterion(tmp_path: Path) -> None:
         )
     )
     assert guard.load_allowlist(ok)["exceptions"]
+
+
+@pytest.mark.policy
+def test_alias_helper_https_url_e_gs_url(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.gcs.paths import https_url as hu, gs_url\n"
+        "def f():\n"
+        "    a = hu('clean', 'clean_parquet', slug='x')\n"
+        "    b = gs_url('clean', 'clean_parquet', slug='x')\n"
+        "    return a, b\n",
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    patterns = {f["pattern"] for f in bad}
+    assert {"https_url_clean", "clean_parquet"} <= patterns
+    assert any(f["line"] == 3 for f in bad)
+    assert any(f["line"] == 4 for f in bad)
+
+
+@pytest.mark.policy
+def test_gs_url_mart_pubblico_non_segnalato(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.gcs.paths import gs_url as gu\n"
+        "def f():\n    return gu('mart', 'mart_parquet', slug='x', year=2026, table='t')\n",
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert not bad
+
+
+@pytest.mark.policy
+def test_alias_location_urls_segnalato(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.gcs.paths import location_urls as lu\n"
+        "def f(location):\n    return lu(location)\n",
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert [f["pattern"] for f in bad] == ["location_urls"]
+
+
+@pytest.mark.policy
+def test_docstring_non_segnalato_ma_stringa_codice_si(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        '"""https://storage.googleapis.com/dataciviclab-clean/doc.parquet"""\n'
+        "def f():\n"
+        '    """gs://dataciviclab-clean/doc-interna.parquet"""\n'
+        "    return 1\n",
+    )
+    ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert not ok and not bad
+    (root / "dashboard" / "sources.py").write_text(
+        'URL = "https://storage.googleapis.com/dataciviclab-clean/reale.parquet"\n',
+        encoding="utf-8",
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert [f["pattern"] for f in bad] == ["dataciviclab-clean"]

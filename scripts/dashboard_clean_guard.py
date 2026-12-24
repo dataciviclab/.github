@@ -39,6 +39,7 @@ _FORBIDDEN_NAMES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("signed_url", re.compile(r"\bsigned_url\b")),
 )
 _DIRECT_CLEAN_URL = re.compile(r"(?:https?://|gs://)[^\"'\s]*dataciviclab-clean")
+_HELPER_FUNCS = frozenset({"https_url", "gs_url", "resolve", "location_urls", "clean_url", "signed_url"})
 _SKIP_PARTS = {"tests", "__pycache__", ".venv", "node_modules"}
 
 
@@ -51,6 +52,52 @@ def _forbidden_label(name: str) -> str | None:
 
 def _is_test_path(path: Path) -> bool:
     return any(part in _SKIP_PARTS for part in path.parts) or path.name.startswith("test_")
+
+
+def _iter_code_nodes(node: ast.AST) -> Any:
+    """Nodi AST esclusi i valori dei docstring (Constant stringa)."""
+    doc_ids: set[int] = set()
+    for n in ast.walk(node):
+        if (
+            isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and n.body
+            and isinstance(n.body[0], ast.Expr)
+            and isinstance(n.body[0].value, ast.Constant)
+            and isinstance(n.body[0].value.value, str)
+        ):
+            doc_ids.add(id(n.body[0].value))
+    for n in ast.walk(node):
+        if id(n) not in doc_ids:
+            yield n
+
+
+def _helper_aliases(tree: ast.AST) -> dict[str, str]:
+    """Alias locale → nome canonico degli helper di path GCS."""
+    aliases: dict[str, str] = {}
+    for node in _iter_code_nodes(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _HELPER_FUNCS:
+                    aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            value = node.value
+            raw = value.id if isinstance(value, ast.Name) else (
+                value.attr if isinstance(value, ast.Attribute) else ""
+            )
+            canonical = aliases.get(raw, raw)
+            if canonical in _HELPER_FUNCS:
+                aliases[node.targets[0].id] = canonical
+    return aliases
+
+
+def _canonical_call_name(node: ast.Call, helper_aliases: dict[str, str]) -> str:
+    if isinstance(node.func, ast.Name):
+        raw = node.func.id
+    elif isinstance(node.func, ast.Attribute):
+        raw = node.func.attr
+    else:
+        raw = ""
+    return helper_aliases.get(raw, raw)
 
 
 def dashboard_files(root: Path) -> list[Path]:
@@ -85,9 +132,16 @@ def _import_aliases(tree: ast.AST) -> dict[str, str]:
 
 
 def _body_has_clean(node: ast.AST, aliases: dict[str, str], clean_funcs: set[str]) -> bool:
-    for child in ast.walk(node):
+    helpers = _helper_aliases(node)
+    for child in _iter_code_nodes(node):
         if isinstance(child, ast.Name):
-            if child.id in aliases or child.id in clean_funcs or _forbidden_label(child.id):
+            canonical = helpers.get(child.id)
+            if (
+                child.id in aliases
+                or child.id in clean_funcs
+                or _forbidden_label(child.id)
+                or (canonical is not None and _forbidden_label(canonical))
+            ):
                 return True
         elif isinstance(child, ast.Attribute):
             if _forbidden_label(child.attr):
@@ -96,17 +150,18 @@ def _body_has_clean(node: ast.AST, aliases: dict[str, str], clean_funcs: set[str
             if _DIRECT_CLEAN_URL.search(child.value):
                 return True
         elif isinstance(child, ast.Call):
-            fname = child.func.id if isinstance(child.func, ast.Name) else (
-                child.func.attr if isinstance(child.func, ast.Attribute) else ""
-            )
+            fname = _canonical_call_name(child, helpers)
             args = [*child.args, *(kw.value for kw in child.keywords)]
             consts = [a.value for a in args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-            if fname == "https_url" and any(c == "clean" for c in consts):
+            if fname in ("https_url", "gs_url") and any(c == "clean" for c in consts):
                 return True
-            if fname in ("https_url", "resolve") and any("clean_parquet" in c for c in consts):
+            if fname in ("https_url", "gs_url", "resolve") and any(
+                "clean_parquet" in c for c in consts
+            ):
+                return True
+            if fname == "location_urls":
                 return True
     return False
-
 
 def clean_exports(root: Path) -> set[str]:
     """Funzioni top-level di sources.py che raggiungono CLEAN (anche via wrapper)."""
@@ -185,6 +240,7 @@ def scan_file(
         ]
     lines = text.splitlines()
     aliases = _import_aliases(tree)
+    helper_aliases = _helper_aliases(tree)
     clean_funcs = clean_funcs or set()
     local_symbols, source_modules = (
         ({}, set()) if is_sources else _local_source_imports(tree, clean_funcs)
@@ -208,7 +264,7 @@ def scan_file(
             }
         )
 
-    for node in ast.walk(tree):
+    for node in _iter_code_nodes(tree):
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
                 label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
@@ -227,6 +283,8 @@ def scan_file(
                     add(node, label)
         elif isinstance(node, ast.Name):
             label = aliases.get(node.id) or _forbidden_label(node.id)
+            if not label and node.id in helper_aliases:
+                label = _forbidden_label(helper_aliases[node.id])
             if label:
                 add(node, label)
             if node.id in local_symbols:
@@ -246,21 +304,17 @@ def scan_file(
             if _DIRECT_CLEAN_URL.search(node.value):
                 add(node, "dataciviclab-clean")
         elif isinstance(node, ast.Call):
-            fname = (
-                node.func.id
-                if isinstance(node.func, ast.Name)
-                else node.func.attr
-                if isinstance(node.func, ast.Attribute)
-                else ""
-            )
+            fname = _canonical_call_name(node, helper_aliases)
             args = [*node.args, *(kw.value for kw in node.keywords)]
             consts = [a.value for a in args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-            if fname == "https_url" and any(c == "clean" for c in consts):
+            if fname in ("https_url", "gs_url") and any(c == "clean" for c in consts):
                 add(node, "https_url_clean")
-            if fname == "https_url" and any("clean_parquet" in c for c in consts):
+            if fname in ("https_url", "gs_url", "resolve") and any(
+                "clean_parquet" in c for c in consts
+            ):
                 add(node, "clean_parquet")
-            if fname == "resolve" and any(c == "clean_parquet" for c in consts):
-                add(node, "clean_parquet")
+            if fname == "location_urls":
+                add(node, "location_urls")
     return findings
 
 
