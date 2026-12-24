@@ -131,8 +131,13 @@ def _import_aliases(tree: ast.AST) -> dict[str, str]:
     return aliases
 
 
-def _body_has_clean(node: ast.AST, aliases: dict[str, str], clean_funcs: set[str]) -> bool:
-    helpers = _helper_aliases(node)
+def _body_has_clean(
+    node: ast.AST,
+    aliases: dict[str, str],
+    clean_funcs: set[str],
+    module_helpers: dict[str, str] | None = None,
+) -> bool:
+    helpers = {**(module_helpers or {}), **_helper_aliases(node)}
     for child in _iter_code_nodes(node):
         if isinstance(child, ast.Name):
             canonical = helpers.get(child.id)
@@ -173,6 +178,7 @@ def clean_exports(root: Path) -> set[str]:
     except SyntaxError:
         return set()
     aliases = _import_aliases(tree)
+    helpers = _helper_aliases(tree)
     funcs = {
         n.name: n
         for n in tree.body
@@ -185,7 +191,7 @@ def clean_exports(root: Path) -> set[str]:
         for name, fn in funcs.items():
             if name in clean:
                 continue
-            if _body_has_clean(fn, aliases, clean):
+            if _body_has_clean(fn, aliases, clean, helpers):
                 clean.add(name)
                 changed = True
     return clean

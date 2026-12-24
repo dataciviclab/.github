@@ -241,3 +241,24 @@ def test_docstring_non_segnalato_ma_stringa_codice_si(tmp_path: Path) -> None:
     )
     _ok, bad = guard.scan(root, repo="dataciviclab/demo")
     assert [f["pattern"] for f in bad] == ["dataciviclab-clean"]
+
+
+@pytest.mark.policy
+def test_wrapper_in_sources_con_alias_helper_propaga_alla_pagina(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / "dashboard" / "pages").mkdir(parents=True)
+    (root / "dashboard" / "sources.py").write_text(
+        "from lab_connectors.gcs.paths import https_url as hu\n"
+        "def query(sql):\n"
+        "    return hu('clean', 'clean_parquet', slug='x')\n",
+        encoding="utf-8",
+    )
+    (root / "dashboard" / "pages" / "01.py").write_text(
+        "from sources import query\nquery('select 1')\n", encoding="utf-8"
+    )
+    assert guard.clean_exports(root) == {"query"}
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert any(
+        f["path"] == "dashboard/pages/01.py" and f["pattern"] == "clean_wrapper"
+        for f in bad
+    )
