@@ -121,6 +121,62 @@ def _context_of(node: ast.AST) -> str:
         return ""
 
 
+def _module_constants(tree: ast.AST) -> dict[str, str]:
+    """Costanti stringa top-level semplici (slug/valori senza spazi)."""
+    consts: dict[str, str] = {}
+    for node in getattr(tree, "body", []):
+        value: ast.AST | None = None
+        targets: list[ast.AST] = []
+        if isinstance(node, ast.Assign):
+            value = node.value
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign):
+            value = node.value
+            targets = [node.target]
+        if (
+            isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+            and value.value
+            and " " not in value.value
+            and "\n" not in value.value
+            and len(value.value) <= 160
+        ):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    consts[target.id] = value.value
+    return consts
+
+
+def _enclosing_call(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.Call | None:
+    cur = node
+    while cur in parents:
+        parent = parents[cur]
+        if isinstance(parent, ast.Call):
+            return parent
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+            break
+        cur = parent
+    return None
+
+
+def _call_context(call: ast.Call, constants: dict[str, str]) -> str:
+    base = _context_of(call)
+    names = sorted(
+        {n.id for n in ast.walk(call) if isinstance(n, ast.Name) and n.id in constants}
+    )
+    if not names:
+        return base
+    hints = ", ".join(f"{name}={constants[name]!r}" for name in names)
+    return f"{base} # {hints}"
+
+
+def _import_context(node: ast.AST, alias: ast.alias) -> str:
+    alias_part = f"{alias.name} as {alias.asname}" if alias.asname else alias.name
+    if isinstance(node, ast.ImportFrom):
+        return f"from {node.module or '.'} import {alias_part}"
+    return f"import {alias_part}"
+
+
 def dashboard_files(root: Path) -> list[Path]:
     """File Python delle dashboard del repo (senza test)."""
     dash = root / "dashboard"
@@ -231,6 +287,10 @@ def clean_exports(root: Path) -> set[str]:
                 changed = True
     return clean
 
+def _is_sources_module(module: str | None) -> bool:
+    return bool(module) and (module == "sources" or module.endswith(".sources"))
+
+
 def _local_source_imports(
     tree: ast.AST, clean_funcs: set[str]
 ) -> tuple[dict[str, str], set[str]]:
@@ -238,13 +298,13 @@ def _local_source_imports(
     symbol_aliases: dict[str, str] = {}
     module_aliases: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "sources":
+        if isinstance(node, ast.ImportFrom) and _is_sources_module(node.module):
             for alias in node.names:
                 if alias.name in clean_funcs:
                     symbol_aliases[alias.asname or alias.name] = "clean_wrapper"
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "sources":
+                if _is_sources_module(alias.name):
                     module_aliases.add(alias.asname or alias.name)
         elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             value = node.value
@@ -285,17 +345,30 @@ def scan_file(
             parents[child] = parent
     aliases = _import_aliases(tree)
     helper_aliases = _helper_aliases(tree)
+    constants = _module_constants(tree)
     clean_funcs = clean_funcs or set()
     local_symbols, source_modules = (
         ({}, set()) if is_sources else _local_source_imports(tree, clean_funcs)
     )
-    seen: set[tuple[int, str, str]] = set()
+    seen: set[tuple[int, int, str, str]] = set()
     findings: list[dict[str, Any]] = []
 
-    def add(node: ast.AST, label: str) -> None:
+    def add(node: ast.AST, label: str, *, context_override: str | None = None) -> None:
         lineno = getattr(node, "lineno", 1)
-        context = _context_of(node)
-        key = (lineno, label, context)
+        col = getattr(node, "col_offset", 0)
+        if context_override is not None:
+            context = context_override
+        else:
+            context_node = node
+            if isinstance(node, (ast.Name, ast.Attribute)):
+                call = _enclosing_call(node, parents)
+                if call is not None:
+                    context_node = call
+            if isinstance(context_node, ast.Call):
+                context = _call_context(context_node, constants)
+            else:
+                context = _context_of(context_node)
+        key = (lineno, col, label, context)
         if key in seen:
             return
         seen.add(key)
@@ -316,18 +389,18 @@ def scan_file(
             for alias in node.names:
                 label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
                 if label:
-                    add(node, label)
+                    add(node, label, context_override=_import_context(node, alias))
                 if (
                     not is_sources
-                    and node.module == "sources"
+                    and _is_sources_module(node.module)
                     and (alias.name in clean_funcs or (alias.name == "*" and clean_funcs))
                 ):
-                    add(node, "clean_wrapper")
+                    add(node, "clean_wrapper", context_override=_import_context(node, alias))
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 label = _forbidden_label(alias.name) or _forbidden_label(alias.asname or "")
                 if label:
-                    add(node, label)
+                    add(node, label, context_override=_import_context(node, alias))
         elif isinstance(node, ast.Name):
             label = aliases.get(node.id) or _forbidden_label(node.id)
             if not label and node.id in helper_aliases:

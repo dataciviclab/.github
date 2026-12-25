@@ -336,3 +336,118 @@ def test_clean_exports_segue_variabile_modulo_e_pagina(tmp_path: Path) -> None:
         f["path"] == "dashboard/pages/nuova.py" and f["pattern"] == "clean_wrapper"
         for f in bad
     )
+
+
+def _allowlist_from_findings(findings: list[dict]) -> dict:
+    return {
+        "exceptions": [
+            {
+                "repo": "dataciviclab/demo",
+                "path": f["path"],
+                "pattern": f["pattern"],
+                "symbol": f["symbol"],
+                "context": f["context"],
+                "occurrences": 1,
+                "reason": "test baseline",
+                "kind": "temporary",
+                "exit_criterion": "dashboard deprecata",
+            }
+            for f in findings
+        ]
+    }
+
+
+@pytest.mark.policy
+def test_contesto_chiamata_distingue_dataset_e_costanti_modulo(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        'SLUG = "ds_a"\n'
+        "def query(sql):\n"
+        "    return query_clean(SLUG, sql, [2026])\n",
+    )
+    findings = guard.scan(root, repo="dataciviclab/demo")[1]
+    call = next(f for f in findings if f["symbol"] == "query" and f["line"] == 4)
+    assert "query_clean(SLUG, sql, [2026])" in call["context"]
+    assert "SLUG='ds_a'" in call["context"]
+    # Sostituzione della costante → contesto diverso
+    root2 = _repo(
+        tmp_path / "b",
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        'SLUG = "ds_b"\n'
+        "def query(sql):\n"
+        "    return query_clean(SLUG, sql, [2026])\n",
+    )
+    call2 = next(
+        f
+        for f in guard.scan(root2, repo="dataciviclab/demo")[1]
+        if f["symbol"] == "query" and f["line"] == 4
+    )
+    assert call2["context"] != call["context"]
+
+
+@pytest.mark.policy
+def test_allowlist_chiamata_ammessa_ma_dataset_sostituito_vietato(tmp_path: Path) -> None:
+    body = (
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "X = query_clean('ds_a', 'select 1', [2026])\n"
+    )
+    root = _repo(tmp_path, body)
+    base = guard.scan(root, repo="dataciviclab/demo")[1]
+    allow = _allowlist_from_findings(base)
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == len(base) and not bad
+
+    (root / "dashboard" / "sources.py").write_text(
+        body.replace("'ds_a'", "'ds_b'"), encoding="utf-8"
+    )
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert [f["pattern"] for f in bad] == ["query_clean"]
+    assert "ds_b" in bad[0]["context"]
+
+
+@pytest.mark.policy
+def test_due_chiamate_identiche_sulla_stessa_riga_contano_due(tmp_path: Path) -> None:
+    base_line = "X = query_clean('ds_a', 'select 1', [2026])\n"
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.duckdb.queries import query_clean\n" + base_line,
+    )
+    allow = _allowlist_from_findings(guard.scan(root, repo="dataciviclab/demo")[1])
+    (root / "dashboard" / "sources.py").write_text(
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "X = query_clean('ds_a', 'select 1', [2026]); "
+        "Y = query_clean('ds_a', 'select 1', [2026])\n",
+        encoding="utf-8",
+    )
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == 2 and len(bad) == 1
+    assert bad[0]["pattern"] == "query_clean"
+
+
+@pytest.mark.policy
+def test_wrapper_pagina_dataset_diverso_vietato(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / "dashboard" / "pages").mkdir(parents=True)
+    (root / "dashboard" / "sources.py").write_text(
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "def query(slug):\n"
+        "    return query_clean(slug, 'select 1', [2026])\n",
+        encoding="utf-8",
+    )
+    page = root / "dashboard" / "pages" / "01.py"
+    base_body = 'from sources import query\nquery("ds_a")\n'
+    page.write_text(base_body, encoding="utf-8")
+    base = guard.scan(root, repo="dataciviclab/demo")[1]
+    allow = _allowlist_from_findings(base)
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == len(base) and not bad
+
+    page.write_text(base_body.replace("ds_a", "ds_b"), encoding="utf-8")
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert any(
+        f["path"] == "dashboard/pages/01.py"
+        and f["pattern"] == "clean_wrapper"
+        and "ds_b" in f["context"]
+        for f in bad
+    )
