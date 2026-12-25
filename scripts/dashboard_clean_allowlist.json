@@ -1,6 +1,6 @@
 {
-  "schema_version": 4,
-  "note": "Eccezioni transitorie Fase 0 (kind=temporary, con exit_criterion; symbol/context/occurrences fissano l'accesso esistente: contesto = chiamata completa o import, cosi un nuovo dataset/duplicato non passa).",
+  "schema_version": 5,
+  "note": "Eccezioni transitorie Fase 0 (kind=temporary, con exit_criterion; symbol/context/occurrences fissano l'accesso esistente: contesto = chiamata completa o import, cosi un nuovo dataset/duplicato non passa; in sources.py anche le chiamate ai wrapper CLEAN locali sono nel contesto).",
   "exceptions": [
     {
       "repo": "dataciviclab/appalti-pubblici",
@@ -67,6 +67,39 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "search_by_sa",
+      "context": "query(f\"SELECT DISTINCT\\n            cig,\\n            denominazione_amministrazione_appaltante AS sa,\\n            oggetto_gara,\\n            importo_lotto,\\n            anno_pubblicazione AS anno\\n        FROM clean_input\\n        WHERE UPPER(denominazione_amministrazione_appaltante) LIKE '%{sa}%'\\n        ORDER BY importo_lotto DESC NULLS LAST\\n        LIMIT {limit}\", years=YEARS_BANDI, slug='anac_bandi_gara')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "search_cig",
+      "context": "query(f\"SELECT * FROM clean_input WHERE UPPER(cig) = '{cig}'\", years=years, slug=slug)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/appalti-pubblici",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "top_cig_by_importo",
+      "context": "query(f'SELECT DISTINCT\\n            cig,\\n            denominazione_amministrazione_appaltante AS sa,\\n            oggetto_gara,\\n            importo_lotto,\\n            anno_pubblicazione AS anno\\n        FROM clean_input\\n        WHERE importo_lotto IS NOT NULL\\n        ORDER BY importo_lotto DESC\\n        LIMIT {limit}', years=YEARS_BANDI, slug='anac_bandi_gara')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/appalti-pubblici",
@@ -434,6 +467,28 @@
     {
       "repo": "dataciviclab/costituzione-italiana",
       "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "get_connection",
+      "context": "_clean_url(slug)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query",
+      "context": "get_connection()",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/costituzione-italiana",
+      "path": "dashboard/sources.py",
       "pattern": "https_url_clean",
       "symbol": "_clean_url",
       "context": "https_url('clean', 'clean_parquet', prefix=PREFIX, slug=slug, year=year) # PREFIX='costituzione-italiana/'",
@@ -584,6 +639,72 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_debito_pil",
+      "context": "_q('eurostat_debito_pil', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_fpi",
+      "context": "_q('fpi_debito_pa', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_ocpi",
+      "context": "_q('ocpi_serie_storiche', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_rendimento",
+      "context": "_q('eurostat_rendimento_10y', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_scadenze",
+      "context": "_q('mef_scadenze_isin', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/debito-pubblico-intelligence",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_vita_media",
+      "context": "_q('mef_vita_media', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/debito-pubblico-intelligence",
@@ -797,6 +918,127 @@
     {
       "repo": "dataciviclab/giustizia-amministrativa",
       "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "load_ordinanze_esiti",
+      "context": "_q('ga_ordinanze', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "load_sentenze_esiti",
+      "context": "_q('ga_sentenze', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_appalti",
+      "context": "_q('openga_ricorsi_appalto', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_cross",
+      "context": "_q_multi('ga_cross', sql, list(years))",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_definiti",
+      "context": "_q('ga_ricorsi_definiti', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_pareri",
+      "context": "_q('ga_pareri', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_pervenuti",
+      "context": "_q('ga_ricorsi_pervenuti_class', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_provvedimenti",
+      "context": "_q('ga_provvedimenti', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_sentenze",
+      "context": "_q('ga_sentenze', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_sentenze_brevi",
+      "context": "_q('ga_sentenze_brevi', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_tipo_decisione",
+      "context": "_q('ga_ricorsi_tipo_decisione', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-amministrativa",
+      "path": "dashboard/sources.py",
       "pattern": "query_clean",
       "symbol": "<module>",
       "context": "from lab_connectors.duckdb.queries import query_clean as _query_clean",
@@ -859,6 +1101,28 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-statistiche",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "load_flussi_trend",
+      "context": "query_on(slug, sql, [year])",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/giustizia-statistiche",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_on",
+      "context": "_cached_query(slug, sql, tuple(years))",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/giustizia-statistiche",
@@ -1292,6 +1556,17 @@
     {
       "repo": "dataciviclab/lab-dashboard",
       "path": "sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "load_inventory_report",
+      "context": "_fetch_json(f'{GCS_BASE}/catalog_inventory/catalog_inventory_report.json')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "lab-dashboard: verify_parquet/Query SQL temporanei",
+      "exit_criterion": "Fase 3: query migrata a MART o signed URL autorizzato; rimuovere la voce (authorized solo se approvato)"
+    },
+    {
+      "repo": "dataciviclab/lab-dashboard",
+      "path": "sources.py",
       "pattern": "https_url_clean",
       "symbol": "verify_parquet",
       "context": "https_url('clean', 'clean_parquet', slug=slug, year=year)",
@@ -1695,6 +1970,39 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_gare",
+      "context": "_q('pnrr_gare', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_pagamenti",
+      "context": "_q('pnrr_pagamenti', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-pnrr",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "query_progetti",
+      "context": "_q('pnrr_progetti', sql, year)",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/open-pnrr",
@@ -2201,6 +2509,17 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/open-siope",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "get_comparti",
+      "context": "query_bilancio('\\n        SELECT DISTINCT codice_comparto, descrizione_comparto\\n        FROM clean_input\\n        WHERE codice_comparto IS NOT NULL\\n        ORDER BY codice_comparto\\n    ', years=(year,))",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/open-siope",
@@ -2898,6 +3217,127 @@
     {
       "repo": "dataciviclab/patrimonio-territorio",
       "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "detenzioni_per_finalita",
+      "context": "query_detenzioni(\"\\n        SELECT COALESCE(finalita_pf, 'Non specificata') AS finalita,\\n            COUNT(*) AS n, ROUND(SUM(canone_annuale), 0) AS canone_totale\\n        FROM clean_input GROUP BY finalita ORDER BY n DESC\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "detenzioni_soggetti",
+      "context": "query_detenzioni(\"\\n        SELECT CASE WHEN soggetto_ricevente_pa THEN 'PA' ELSE 'Non-PA' END AS tipo_pa,\\n            COUNT(*) AS n FROM clean_input GROUP BY tipo_pa\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "distribuzione_natura",
+      "context": "query_immobili('\\n        SELECT natura_giuridica_bene, COUNT(*) AS n FROM clean_input\\n        WHERE natura_giuridica_bene IS NOT NULL\\n        GROUP BY natura_giuridica_bene ORDER BY n DESC\\n    ')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "distribuzione_tipologia",
+      "context": "query_immobili('\\n        SELECT tipologia_bene, COUNT(*) AS n FROM clean_input\\n        WHERE tipologia_bene IS NOT NULL\\n        GROUP BY tipologia_bene ORDER BY n DESC LIMIT 12\\n    ')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "distribuzione_utilizzo",
+      "context": "query_immobili(\"\\n        SELECT COALESCE(utilizzo_bene, 'Non specificato') AS stato, COUNT(*) AS n\\n        FROM clean_input GROUP BY stato ORDER BY n DESC\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "distribuzione_vincoli",
+      "context": "query_immobili('\\n        SELECT vincoli, COUNT(*) AS n FROM clean_input\\n        WHERE vincoli IS NOT NULL GROUP BY vincoli ORDER BY n DESC\\n    ')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "immobili_comune",
+      "context": "query_immobili(f'\\n        SELECT latitudine AS lat, longitudine AS lon,\\n            id_bene, tipologia_bene, utilizzo_bene, vincoli,\\n            natura_giuridica_bene, indirizzo, numero_civico,\\n            superficie_riferimento_mq, epoca_costruzione,\\n            amministrazione_denominazione\\n        FROM clean_input WHERE {where_sql}\\n    ')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "kpi_comune",
+      "context": "query_immobili(f\"\\n        SELECT COUNT(*) AS totale,\\n            COUNT(CASE WHEN utilizzo_bene = 'Non utilizzato' THEN 1 END) AS non_utilizzati,\\n            COUNT(CASE WHEN utilizzo_bene = 'Inutilizzabile' THEN 1 END) AS inutilizzabili,\\n            ROUND(SUM(COALESCE(superficie_riferimento_mq, 0)), 0) AS superficie,\\n            COUNT(CASE WHEN vincoli != 'Nessuno' AND vincoli IS NOT NULL THEN 1 END) AS vincolati\\n        FROM clean_input WHERE comune_bene = '{comune}'\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "kpi_detenzioni",
+      "context": "query_detenzioni('\\n        SELECT COUNT(*) AS totale,\\n            COUNT(CASE WHEN canone_annuale > 0 THEN 1 END) AS con_canone,\\n            ROUND(SUM(COALESCE(canone_annuale, 0)), 0) AS totale_canoni,\\n            ROUND(AVG(CASE WHEN canone_annuale > 0 THEN canone_annuale END), 0) AS media_canone\\n        FROM clean_input\\n    ')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "kpi_immobili",
+      "context": "query_immobili(\"\\n        SELECT\\n            COUNT(*) AS totale,\\n            COUNT(CASE WHEN utilizzo_bene = 'Non utilizzato' THEN 1 END) AS non_utilizzati,\\n            COUNT(CASE WHEN utilizzo_bene = 'Inutilizzabile' THEN 1 END) AS inutilizzabili,\\n            COUNT(CASE WHEN utilizzo_bene = 'Utilizzato direttamente' THEN 1 END) AS utilizzati,\\n            ROUND(SUM(COALESCE(superficie_riferimento_mq, 0)), 0) AS superficie_totale\\n        FROM clean_input\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "mappa_comuni",
+      "context": "query_immobili(f\"\\n        SELECT comune_bene, regione_bene, provincia_bene,\\n            ROUND(AVG(latitudine), 5) AS lat, ROUND(AVG(longitudine), 5) AS lon,\\n            COUNT(*) AS totale,\\n            COUNT(CASE WHEN utilizzo_bene = 'Non utilizzato' THEN 1 END) AS non_utilizzati,\\n            ROUND(\\n                100.0 * COUNT(CASE WHEN utilizzo_bene = 'Non utilizzato' THEN 1 END)\\n                / COUNT(*),\\n                1,\\n            ) AS pct_inutilizzati,\\n            ROUND(SUM(COALESCE(superficie_riferimento_mq, 0)) / 1000, 0) AS sup_kmq,\\n            COUNT(CASE WHEN vincoli != 'Nessuno' AND vincoli IS NOT NULL THEN 1 END) AS vincolati,\\n            MODE() WITHIN GROUP (ORDER BY tipologia_bene) AS tipologia_top\\n        FROM clean_input {where}\\n        GROUP BY comune_bene, regione_bene, provincia_bene\\n    \")",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/patrimonio-territorio",
+      "path": "dashboard/sources.py",
       "pattern": "query_clean",
       "symbol": "<module>",
       "context": "from lab_connectors.duckdb.queries import query_clean as _query_clean",
@@ -3532,6 +3972,160 @@
       "kind": "temporary",
       "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
       "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "anagrafe_join",
+      "context": "query('SELECT codice_fiscale, denominazione, sezione, comune, provincia, data_iscrizione FROM clean_input', years=[2026], slug='runts')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "cinque_per_anno",
+      "context": "query(\"SELECT anno, COUNT(DISTINCT cf) as n_ets, ROUND(SUM(importo), 0) as importo_totale, ROUND(AVG(importo), 0) as importo_medio FROM clean_input WHERE fonte = '5x1000' GROUP BY anno ORDER BY anno\", years=[2026])",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "coop_cross_fonti",
+      "context": "query('SELECT DISTINCT codice_fiscale FROM clean_input WHERE codice_fiscale IS NOT NULL', years=[2026], slug='runts')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "coop_cross_fonti",
+      "context": "query('SELECT DISTINCT codice_fiscale FROM clean_input', years=[2026], slug='ets_5xmille')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "fondi_per_fonte",
+      "context": "query(\"SELECT ROUND(SUM(importo), 0) AS importo FROM (SELECT procedura_id, MAX(importo) AS importo FROM clean_input WHERE fonte = 'anac_aggiudicazione' GROUP BY procedura_id)\", years=[2026], slug='ets_anac')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "fts_per_programma",
+      "context": "query(\"SELECT nome_programma as programma_ue, COUNT(DISTINCT codice_fiscale) as n_ets, COUNT(*) as n_grant, ROUND(SUM(importo), 0) as importo_totale FROM clean_input WHERE nome_programma IS NOT NULL AND nome_programma != '' GROUP BY nome_programma ORDER BY importo_totale DESC\", years=[2026], slug='ets_fts')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "pnrr_per_programma",
+      "context": "query('SELECT programma, descrizione_missione, COUNT(DISTINCT codice_fiscale) as n_ets, ROUND(SUM(importo), 0) as fin_totale FROM clean_input GROUP BY programma, descrizione_missione ORDER BY fin_totale DESC', years=[2026], slug='ets_pnrr')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "rna_per_procedimento",
+      "context": "query(\"SELECT COALESCE(procedimento, 'Non specificato') as procedimento, COUNT(DISTINCT codice_fiscale) as n_beneficiari, ROUND(SUM(importo), 0) as importo_totale FROM clean_input GROUP BY procedimento ORDER BY importo_totale DESC\", years=[2026], slug='ets_rna')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "scheda_ente_fts",
+      "context": "query(\"SELECT * FROM clean_input WHERE codice_fiscale = '\" + cf.replace(\"'\", \"''\") + \"'\", years=[2026], slug='ets_fts')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "scheda_ente_mef",
+      "context": "query(\"SELECT * FROM clean_input WHERE codice_fiscale = '\" + cf.replace(\"'\", \"''\") + \"'\", years=[2026], slug='ets_mef')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "scheda_ente_pnrr",
+      "context": "query(\"SELECT * FROM clean_input WHERE codice_fiscale = '\" + cf.replace(\"'\", \"''\") + \"'\", years=[2026], slug='ets_pnrr')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "scheda_ente_rna",
+      "context": "query(\"SELECT * FROM clean_input WHERE codice_fiscale = '\" + cf.replace(\"'\", \"''\") + \"'\", years=[2026], slug='ets_rna')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "top_soggetti_concedenti",
+      "context": "query(\"SELECT soggetto_concedente, COUNT(DISTINCT codice_fiscale) as n_beneficiari, COUNT(*) as n_concessioni, ROUND(SUM(importo), 0) as importo_totale FROM clean_input WHERE soggetto_concedente IS NOT NULL AND soggetto_concedente != '' GROUP BY soggetto_concedente ORDER BY importo_totale DESC\", years=[2026], slug='ets_rna')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
+    },
+    {
+      "repo": "dataciviclab/terzo-settore",
+      "path": "dashboard/sources.py",
+      "pattern": "clean_wrapper",
+      "symbol": "top_stazioni_appaltanti",
+      "context": "query(sql, years=[2026], slug='ets_anac')",
+      "occurrences": 1,
+      "kind": "temporary",
+      "reason": "wrapper/loader CLEAN temporaneo",
+      "exit_criterion": "dashboard migrata a MART/registry o deprecata; rimuovere la voce e verificare il guard senza allowlist"
     },
     {
       "repo": "dataciviclab/terzo-settore",

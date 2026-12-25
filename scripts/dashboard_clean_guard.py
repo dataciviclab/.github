@@ -347,9 +347,13 @@ def scan_file(
     helper_aliases = _helper_aliases(tree)
     constants = _module_constants(tree)
     clean_funcs = clean_funcs or set()
-    local_symbols, source_modules = (
-        ({}, set()) if is_sources else _local_source_imports(tree, clean_funcs)
-    )
+    if is_sources:
+        # In sources.py le chiamate tra wrapper CLEAN locali sono accessi
+        # indiretti: vanno registrate con lo stesso contesto delle pagine.
+        local_symbols = {name: "clean_wrapper" for name in clean_funcs}
+        source_modules: set[str] = set()
+    else:
+        local_symbols, source_modules = _local_source_imports(tree, clean_funcs)
     seen: set[tuple[int, int, str, str]] = set()
     findings: list[dict[str, Any]] = []
 
@@ -402,13 +406,14 @@ def scan_file(
                 if label:
                     add(node, label, context_override=_import_context(node, alias))
         elif isinstance(node, ast.Name):
-            label = aliases.get(node.id) or _forbidden_label(node.id)
-            if not label and node.id in helper_aliases:
-                label = _forbidden_label(helper_aliases[node.id])
-            if label:
-                add(node, label)
-            if node.id in local_symbols:
-                add(node, local_symbols[node.id])
+            if isinstance(node.ctx, ast.Load):
+                label = aliases.get(node.id) or _forbidden_label(node.id)
+                if not label and node.id in helper_aliases:
+                    label = _forbidden_label(helper_aliases[node.id])
+                if label:
+                    add(node, label)
+                if node.id in local_symbols:
+                    add(node, local_symbols[node.id])
         elif isinstance(node, ast.Attribute):
             label = _forbidden_label(node.attr)
             if label:

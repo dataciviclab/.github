@@ -451,3 +451,50 @@ def test_wrapper_pagina_dataset_diverso_vietato(tmp_path: Path) -> None:
         and "ds_b" in f["context"]
         for f in bad
     )
+
+
+@pytest.mark.policy
+def test_chiamate_wrapper_dentro_sources_controllate(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / "dashboard" / "pages").mkdir(parents=True)
+    sources = root / "dashboard" / "sources.py"
+    base_body = (
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "PREFIX = 'x/'\n"
+        "def query(slug, sql, years):\n"
+        "    return query_clean(slug, sql, years, prefix=PREFIX)\n"
+        "def search_cig(cig):\n"
+        "    return query('ds_a', 'select 1', [2026])\n"
+    )
+    sources.write_text(base_body, encoding="utf-8")
+    (root / "dashboard" / "pages" / "Scheda_CIG.py").write_text(
+        "from sources import search_cig\nsearch_cig('x')\n", encoding="utf-8"
+    )
+    base = guard.scan(root, repo="dataciviclab/demo")[1]
+    allow = _allowlist_from_findings(base)
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == len(base) and not bad
+
+    sources.write_text(base_body.replace("'ds_a'", "'ds_b'"), encoding="utf-8")
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert any(
+        f["path"] == "dashboard/sources.py"
+        and f["pattern"] == "clean_wrapper"
+        and "ds_b" in f["context"]
+        for f in bad
+    )
+
+    sources.write_text(
+        base_body.replace(
+            "    return query('ds_a', 'select 1', [2026])\n",
+            "    return query('ds_a', 'select 1', [2026]) + query('ds_b', 'select 1', [2026])\n",
+        ),
+        encoding="utf-8",
+    )
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert any(
+        f["path"] == "dashboard/sources.py"
+        and f["pattern"] == "clean_wrapper"
+        and "ds_b" in f["context"]
+        for f in bad
+    )
