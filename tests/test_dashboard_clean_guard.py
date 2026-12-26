@@ -498,3 +498,94 @@ def test_chiamate_wrapper_dentro_sources_controllate(tmp_path: Path) -> None:
         and "ds_b" in f["context"]
         for f in bad
     )
+
+
+@pytest.mark.policy
+def test_normalizzazione_contesto_indipendente_da_formattazione(tmp_path: Path) -> None:
+    body = (
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        "SLUG = 'ds_a'\n"
+        "X = query_clean(  SLUG ,  'select 1' , [2026] )\n"
+    )
+    root = _repo(tmp_path, body)
+    finding = next(
+        f
+        for f in guard.scan(root, repo="dataciviclab/demo")[1]
+        if f["pattern"] == "query_clean" and f["line"] == 3
+    )
+    assert finding["context"].startswith("query_clean(SLUG, 'select 1', [2026])")
+
+    # Il contesto in allowlist può arrivare con spazi/quote differenti o
+    # da un'altra versione di ast.unparse: viene normalizzato al confronto.
+    entry = {
+        "repo": "dataciviclab/demo",
+        "path": finding["path"],
+        "pattern": finding["pattern"],
+        "symbol": finding["symbol"],
+        "context": 'query_clean( SLUG , "select 1" , [ 2026 ] ) # SLUG=\'ds_a\'',
+        "occurrences": 1,
+        "reason": "x",
+        "kind": "temporary",
+        "exit_criterion": "dashboard deprecata",
+    }
+    allow = {"exceptions": [entry]}
+    # il finding del modulo è la chiamata, l'import resta non autorizzato:
+    # autorizziamo anche l'import per isolare il test del contesto
+    imp = next(f for f in guard.scan(root, repo="dataciviclab/demo")[1] if f is not finding)
+    allow["exceptions"].append(
+        {
+            **entry,
+            "pattern": imp["pattern"],
+            "context": imp["context"],
+        }
+    )
+    ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist=allow)
+    assert len(ok) == 2 and not bad
+
+
+@pytest.mark.policy
+def test_symbol_sbagliato_non_corrisponde(tmp_path: Path) -> None:
+    root = _repo(tmp_path, "from lab_connectors.duckdb.queries import query_clean\n")
+    finding = guard.scan(root, repo="dataciviclab/demo")[1][0]
+    entry = {
+        "repo": "dataciviclab/demo",
+        "path": finding["path"],
+        "pattern": finding["pattern"],
+        "symbol": "altro_symbol",
+        "context": finding["context"],
+        "occurrences": 1,
+        "reason": "x",
+        "kind": "temporary",
+        "exit_criterion": "dashboard deprecata",
+    }
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo", allowlist={"exceptions": [entry]})
+    assert len(bad) == 1
+
+
+@pytest.mark.policy
+def test_bucket_in_variabile_segnalato(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        'B = "dataciviclab-clean"\nURL = f"https://storage.googleapis.com/{B}/x.parquet"\n',
+    )
+    _ok, bad = guard.scan(root, repo="dataciviclab/demo")
+    assert any(f["pattern"] == "dataciviclab-clean" for f in bad)
+
+
+@pytest.mark.contract
+def test_normalizzazione_contesto_idempotente_e_suffisso() -> None:
+    a = 'query_clean(  SLUG , "select 1" , [2026] )'
+    normalized = guard._normalize_context(a)
+    assert normalized == "query_clean(SLUG, 'select 1', [2026])"
+    assert guard._normalize_context(normalized) == normalized
+    with_suffix = guard._normalize_context(a + " # SLUG='ds_a'")
+    assert with_suffix == normalized + " # SLUG='ds_a'"
+
+
+@pytest.mark.contract
+def test_allowlist_reale_normalizza_i_contesti() -> None:
+    allowlist_path = Path(__file__).resolve().parents[1] / "scripts" / "dashboard_clean_allowlist.json"
+    allow = guard.load_allowlist(allowlist_path)
+    assert allow["exceptions"]
+    for entry in allow["exceptions"]:
+        assert guard._normalize_context(entry["context"]) == entry["context"]

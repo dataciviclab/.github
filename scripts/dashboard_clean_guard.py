@@ -14,6 +14,10 @@ Le eccezioni sono esplicite in ``dashboard_clean_allowlist.json``. Ogni voce
 deve avere ``kind: temporary|authorized``; le temporanee richiedono
 ``exit_criterion``. Un nuovo file o pattern non in allowlist fa fallire il job.
 
+Limiti dichiarati: analisi statica AST; valori calcolati a runtime (variabili
+locali, cicli, parametri, f-string dinamiche, alias indiretti) possono non
+essere determinabili e non vengono seguiti.
+
 Uso:
     python dashboard_clean_guard.py --root . --repo dataciviclab/<repo> \\
         [--allowlist dashboard_clean_allowlist.json]
@@ -119,6 +123,30 @@ def _context_of(node: ast.AST) -> str:
         return ast.unparse(node)
     except (AttributeError, RecursionError, TypeError, ValueError):
         return ""
+
+
+_CONTEXT_SUFFIX_RE = re.compile(r"( # [A-Za-z_][A-Za-z0-9_]*=[^\n]*)$")
+
+
+def _normalize_context(context: str) -> str:
+    """Normalizza il testo del contesto con ``ast.parse``/``ast.unparse``.
+
+    ``ast.unparse`` può cambiare tra versioni correttive di Python (es.
+    f-string): rigenerare il contesto dal codice rende il confronto
+    indipendente dalla versione. Il suffisso ``# NOME='valore'`` delle
+    costanti modulo viene preservato.
+    """
+    suffix = ""
+    base = context
+    match = _CONTEXT_SUFFIX_RE.search(context)
+    if match:
+        suffix = match.group(1)
+        base = context[: match.start()]
+    try:
+        normalized = ast.unparse(ast.parse(base))
+    except SyntaxError:
+        return context
+    return f"{normalized}{suffix}"
 
 
 def _module_constants(tree: ast.AST) -> dict[str, str]:
@@ -372,6 +400,7 @@ def scan_file(
                 context = _call_context(context_node, constants)
             else:
                 context = _context_of(context_node)
+        context = _normalize_context(context)
         key = (lineno, col, label, context)
         if key in seen:
             return
@@ -426,7 +455,7 @@ def scan_file(
             ):
                 add(node, "clean_wrapper")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if _DIRECT_CLEAN_URL.search(node.value):
+            if _DIRECT_CLEAN_URL.search(node.value) or node.value == "dataciviclab-clean":
                 add(node, "dataciviclab-clean")
         elif isinstance(node, ast.Call):
             fname = _canonical_call_name(node, helper_aliases)
@@ -460,7 +489,14 @@ def scan(
     allowlist: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Ritorna ``(ammessi, vietati)``."""
-    exceptions = [e for e in (allowlist or {}).get("exceptions") or [] if isinstance(e, dict)]
+    exceptions = []
+    for raw_entry in (allowlist or {}).get("exceptions") or []:
+        if not isinstance(raw_entry, dict):
+            continue
+        entry = dict(raw_entry)
+        if isinstance(entry.get("context"), str):
+            entry["context"] = _normalize_context(entry["context"])
+        exceptions.append(entry)
     remaining: dict[int, int] = {}
     for index, entry in enumerate(exceptions):
         count = entry.get("occurrences", 1)
@@ -523,6 +559,14 @@ def load_allowlist(path: Path | None) -> dict[str, Any]:
             raise ValueError(
                 f"allowlist non valida: exceptions[{index}] temporanea senza exit_criterion"
             )
+    data = dict(data)
+    data["exceptions"] = [
+        {
+            **entry,
+            "context": _normalize_context(entry["context"]),
+        }
+        for entry in data["exceptions"]
+    ]
     return data
 
 
