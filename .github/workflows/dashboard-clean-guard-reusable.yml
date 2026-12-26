@@ -24,6 +24,31 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Riepilogo versione guard
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          ND="non disponibile"
+          SCRIPTS=.dcl-github/scripts
+          impronta() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1 || true; }
+          GUARD_SHA="$(git -C .dcl-github rev-parse HEAD 2>/dev/null || true)"
+          GUARD_HASH="$(impronta "$SCRIPTS/dashboard_clean_guard.py")"
+          ALLOWLIST_HASH="$(impronta "$SCRIPTS/dashboard_clean_allowlist.json")"
+          ALLOWLIST_COUNT="$(python -c 'import json, sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))["exceptions"]))' "$SCRIPTS/dashboard_clean_allowlist.json" 2>/dev/null || true)"
+          PYTHON_VERSION="$(python --version 2>&1 || true)"
+          {
+            echo "### Dashboard CLEAN guard"
+            echo ""
+            echo "| Voce | Valore |"
+            echo "|---|---|"
+            echo "| Commit del workflow | ${WORKFLOW_SHA:-$ND} |"
+            echo "| Commit \`.github\` | ${GUARD_SHA:-$ND} |"
+            echo "| SHA-256 \`dashboard_clean_guard.py\` | ${GUARD_HASH:-$ND} |"
+            echo "| SHA-256 \`dashboard_clean_allowlist.json\` | ${ALLOWLIST_HASH:-$ND} |"
+            echo "| Voci allowlist | ${ALLOWLIST_COUNT:-$ND} |"
+            echo "| Python | ${PYTHON_VERSION:-$ND} |"
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
+
       - name: Verifica accessi CLEAN nelle dashboard
         run: |
           python .dcl-github/scripts/dashboard_clean_guard.py \
