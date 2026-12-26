@@ -43,6 +43,7 @@ _FORBIDDEN_NAMES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("signed_url", re.compile(r"\bsigned_url\b")),
 )
 _DIRECT_CLEAN_URL = re.compile(r"(?:https?://|gs://)[^\"'\s]*dataciviclab-clean")
+_CLEAN_BUCKET_RE = re.compile(r"(?:^|://)dataciviclab-clean(?:/|$)")
 _HELPER_FUNCS = frozenset({"https_url", "gs_url", "resolve", "location_urls", "clean_url", "signed_url"})
 _SKIP_PARTS = {"tests", "__pycache__", ".venv", "node_modules"}
 
@@ -125,7 +126,7 @@ def _context_of(node: ast.AST) -> str:
         return ""
 
 
-_CONTEXT_SUFFIX_RE = re.compile(r"( # [A-Za-z_][A-Za-z0-9_]*=[^\n]*)$")
+_CONTEXT_SUFFIX_RE = re.compile(r"( # [^\W\d]\w*=[^\n]*)$")
 
 
 def _normalize_context(context: str) -> str:
@@ -257,7 +258,7 @@ def _body_has_clean(
             if _forbidden_label(child.attr):
                 return True
         elif isinstance(child, ast.Constant) and isinstance(child.value, str):
-            if _DIRECT_CLEAN_URL.search(child.value):
+            if _DIRECT_CLEAN_URL.search(child.value) or _CLEAN_BUCKET_RE.search(child.value):
                 return True
         elif isinstance(child, ast.Call):
             fname = _canonical_call_name(child, helpers)
@@ -455,7 +456,7 @@ def scan_file(
             ):
                 add(node, "clean_wrapper")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if _DIRECT_CLEAN_URL.search(node.value) or node.value == "dataciviclab-clean":
+            if _DIRECT_CLEAN_URL.search(node.value) or _CLEAN_BUCKET_RE.search(node.value):
                 add(node, "dataciviclab-clean")
         elif isinstance(node, ast.Call):
             fname = _canonical_call_name(node, helper_aliases)

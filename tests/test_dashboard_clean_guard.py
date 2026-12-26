@@ -563,13 +563,41 @@ def test_symbol_sbagliato_non_corrisponde(tmp_path: Path) -> None:
 
 
 @pytest.mark.policy
-def test_bucket_in_variabile_segnalato(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "literal",
+    [
+        "dataciviclab-clean",
+        "dataciviclab-clean/",
+        "s3://dataciviclab-clean/x.parquet",
+    ],
+)
+def test_bucket_in_variabile_segnalato(tmp_path: Path, literal: str) -> None:
     root = _repo(
         tmp_path,
-        'B = "dataciviclab-clean"\nURL = f"https://storage.googleapis.com/{B}/x.parquet"\n',
+        f'B = "{literal}"\nURL = f"https://storage.googleapis.com/{{B}}/x.parquet"\n',
     )
     _ok, bad = guard.scan(root, repo="dataciviclab/demo")
     assert any(f["pattern"] == "dataciviclab-clean" for f in bad)
+
+
+@pytest.mark.policy
+def test_suffisso_con_nome_accentato_preservato(tmp_path: Path) -> None:
+    body = (
+        "from lab_connectors.duckdb.queries import query_clean\n"
+        'CITTÀ = "ds_a"\n'
+        'X = query_clean(CITTÀ, "select 1", [2026])\n'
+    )
+    root = _repo(tmp_path, body)
+    findings = guard.scan(root, repo="dataciviclab/demo")[1]
+    call = next(f for f in findings if f["line"] == 3)
+    assert call["context"].endswith(" # CITTÀ='ds_a'")
+    normalized = guard._normalize_context(call["context"])
+    assert normalized.endswith(" # CITTÀ='ds_a'")
+
+    # Sostituire il valore della costante resta vietato.
+    root_b = _repo(tmp_path / "b", body.replace("ds_a", "ds_b"))
+    _ok, bad = guard.scan(root_b, repo="dataciviclab/demo", allowlist={"exceptions": []})
+    assert bad
 
 
 @pytest.mark.contract
