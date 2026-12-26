@@ -24,6 +24,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Riepilogo versione guard
+        run: |
+          GUARD_SHA="$(git -C .dcl-github rev-parse HEAD)"
+          GUARD_HASH="$(sha256sum .dcl-github/scripts/dashboard_clean_guard.py | awk '{print $1}')"
+          ALLOWLIST_HASH="$(sha256sum .dcl-github/scripts/dashboard_clean_allowlist.json | awk '{print $1}')"
+          ALLOWLIST_COUNT="$(python -c 'import json; print(len(json.load(open(".dcl-github/scripts/dashboard_clean_allowlist.json", encoding="utf-8"))["exceptions"]))')"
+          PYTHON_VERSION="$(python --version 2>&1)"
+          {
+            echo "### Dashboard CLEAN guard"
+            echo ""
+            echo "| Voce | Valore |"
+            echo "|---|---|"
+            echo "| Commit \`.github\` | \`${GUARD_SHA}\` |"
+            echo "| SHA-256 \`dashboard_clean_guard.py\` | \`${GUARD_HASH}\` |"
+            echo "| SHA-256 \`dashboard_clean_allowlist.json\` | \`${ALLOWLIST_HASH}\` |"
+            echo "| Voci allowlist | ${ALLOWLIST_COUNT} |"
+            echo "| Python | \`${PYTHON_VERSION}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verifica accessi CLEAN nelle dashboard
         run: |
           python .dcl-github/scripts/dashboard_clean_guard.py \
