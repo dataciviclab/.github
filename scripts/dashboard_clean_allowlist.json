@@ -2303,28 +2303,6 @@
     },
     {
       "repo": "dataciviclab/open-siope",
-      "path": "dashboard/pages/03_Enti.py",
-      "pattern": "load_clean",
-      "symbol": "<module>",
-      "context": "from sources import load_clean",
-      "occurrences": 1,
-      "kind": "temporary",
-      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
-      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
-    },
-    {
-      "repo": "dataciviclab/open-siope",
-      "path": "dashboard/pages/03_Enti.py",
-      "pattern": "load_clean",
-      "symbol": "<module>",
-      "context": "load_clean('siope_anag_enti_seed', [year], prefix='siope/')",
-      "occurrences": 1,
-      "kind": "temporary",
-      "reason": "pagina dashboard con accesso CLEAN (diretto o wrapper) temporaneo",
-      "exit_criterion": "pagina migrata a MART/registry o dashboard deprecata; rimuovere la voce e verificare il guard senza allowlist"
-    },
-    {
-      "repo": "dataciviclab/open-siope",
       "path": "dashboard/pages/04_Saldo.py",
       "pattern": "clean_wrapper",
       "symbol": "<module>",
