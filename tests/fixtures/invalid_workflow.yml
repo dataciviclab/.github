@@ -1,0 +1,9 @@
+name: Invalid fixture (actionlint self-test)
+on: push
+jobs:
+  broken:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.number

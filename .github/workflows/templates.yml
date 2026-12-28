@@ -57,6 +57,8 @@ jobs:
 
   drift-check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -64,7 +66,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install PyYAML
         run: python -m pip install pyyaml
@@ -76,6 +78,8 @@ jobs:
 
   guard-tests:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -85,11 +89,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pytest
-        run: python -m pip install pytest
+      - name: Install test dependencies
+        run: python -m pip install pytest pyyaml
 
-      - name: Test dashboard CLEAN guard
-        run: python -m pytest tests/test_dashboard_clean_guard.py -q
+      - name: Test dashboard CLEAN guard and drift check
+        run: python -m pytest tests/test_dashboard_clean_guard.py tests/test_drift_check.py -q
 
   action-tests:
     runs-on: ubuntu-latest
@@ -107,3 +111,27 @@ jobs:
 
       - name: Test sync-gcs and archive-raw-runs
         run: python -m pytest tests/test_sync_gcs.py tests/test_archive_raw_runs.py tests/test_pipeline_actions_integration.py tests/test_pipeline_workflow_contract.py tests/test_config_check_workflow.py -q
+
+  lint-workflows:
+    uses: ./.github/workflows/lint-workflows-reusable.yml
+
+  actionlint-fixture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install actionlint
+        run: |
+          curl -sL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            | tar xz -C /usr/local/bin actionlint
+
+      - name: Verify actionlint rejects invalid fixture
+        run: |
+          if actionlint tests/fixtures/invalid_workflow.yml >/dev/null 2>&1; then
+            echo "::error::actionlint ha accettato la fixture invalida: self-test non valido"
+            exit 1
+          fi
+          echo "✅ actionlint rifiuta la fixture invalida"

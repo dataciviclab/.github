@@ -1,0 +1,302 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "repo": "data-explorer",
+      "workflow": "data.yml",
+      "rule": "action-version",
+      "subject": "actions/upload-artifact",
+      "reason": "upload-artifact@v5 nei workflow data-explorer; migrazione versione canonica v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "tutte le occorrenze in data-explorer usano actions/upload-artifact@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "data-explorer",
+      "workflow": "deploy.yml",
+      "rule": "action-version",
+      "subject": "actions/upload-artifact",
+      "reason": "upload-artifact@v5 nei workflow data-explorer; migrazione versione canonica v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "tutte le occorrenze in data-explorer usano actions/upload-artifact@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "data-explorer",
+      "workflow": "editorial-coverage.yml",
+      "rule": "action-version",
+      "subject": "actions/upload-artifact",
+      "reason": "upload-artifact@v5 nei workflow data-explorer; migrazione versione canonica v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "tutte le occorrenze in data-explorer usano actions/upload-artifact@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "data-explorer",
+      "workflow": "pr-check.yml",
+      "rule": "action-version",
+      "subject": "actions/upload-artifact",
+      "reason": "upload-artifact@v5 nei workflow data-explorer; migrazione versione canonica v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "tutte le occorrenze in data-explorer usano actions/upload-artifact@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "dataset-incubator",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "debito-pubblico-intelligence",
+      "workflow": "ci.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in debito-pubblico-intelligence/ci.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "ci.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "giustizia-amministrativa",
+      "workflow": "check.yml",
+      "rule": "action-version",
+      "subject": "actions/setup-python",
+      "reason": "actions/setup-python@v5 in giustizia-amministrativa/check.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "check.yml usa actions/setup-python@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "giustizia-amministrativa",
+      "workflow": "check.yml",
+      "rule": "setup-python-inline",
+      "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "check.yml usa dataciviclab/.github/actions/python-setup",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "gu-monitor",
+      "workflow": "ci.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in gu-monitor/ci.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "ci.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "gu-monitor",
+      "workflow": "ci.yml",
+      "rule": "python-ci-inline",
+      "reason": "lint/test inline nel workflow gu-monitor; migrazione a python-ci@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "ci.yml usa dataciviclab/.github/actions/python-ci",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "gu-monitor",
+      "workflow": "daily-update.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in gu-monitor; migrazione a v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "daily-update.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "gu-monitor",
+      "workflow": "rebuild.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in gu-monitor; migrazione a v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "rebuild.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "imprese-italia",
+      "workflow": "ci.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in imprese-italia/ci.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "ci.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "derive-smoke.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v6.0.3 in italia-corpus/derive-smoke.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "derive-smoke.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "derive-smoke.yml",
+      "rule": "action-version",
+      "subject": "actions/setup-python",
+      "reason": "actions/setup-python@v6.2.0 in italia-corpus/derive-smoke.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "derive-smoke.yml usa actions/setup-python@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "derive-smoke.yml",
+      "rule": "setup-python-inline",
+      "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "derive-smoke.yml usa dataciviclab/.github/actions/python-setup",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "pipeline.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v6.0.3 in italia-corpus/pipeline.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "pipeline.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "pipeline.yml",
+      "rule": "action-version",
+      "subject": "actions/setup-python",
+      "reason": "actions/setup-python@v6.2.0 in italia-corpus/pipeline.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "pipeline.yml usa actions/setup-python@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "pipeline.yml",
+      "rule": "python-ci-inline",
+      "reason": "lint/test inline nel workflow italia-corpus; migrazione a python-ci@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "pipeline.yml usa dataciviclab/.github/actions/python-ci",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "pipeline.yml",
+      "rule": "setup-python-inline",
+      "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "pipeline.yml usa dataciviclab/.github/actions/python-setup",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "test.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v6.0.3 in italia-corpus/test.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "test.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "test.yml",
+      "rule": "action-version",
+      "subject": "actions/setup-python",
+      "reason": "actions/setup-python@v6.2.0 in italia-corpus/test.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "test.yml usa actions/setup-python@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "test.yml",
+      "rule": "python-ci-inline",
+      "reason": "lint/test inline nel workflow italia-corpus; migrazione a python-ci@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "test.yml usa dataciviclab/.github/actions/python-ci",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "italia-corpus",
+      "workflow": "test.yml",
+      "rule": "setup-python-inline",
+      "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
+      "owner": "core-team",
+      "exit_criterion": "test.yml usa dataciviclab/.github/actions/python-setup",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "open-inps",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "open-ispra",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "open-pnrr",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "open-politica",
+      "workflow": "Makefile",
+      "rule": "pipeline-run-batch-no-generator",
+      "reason": "target run-batch senza generatore locale; debito di riallineamento Makefile canonico in Fase 2 (G-11)",
+      "owner": "core-team",
+      "exit_criterion": "Makefile espone batch-all/batch/run-batch-all oppure run-batch genera batch.txt localmente",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "patrimonio-territorio",
+      "workflow": "check.yml",
+      "rule": "action-version",
+      "subject": "actions/checkout",
+      "reason": "actions/checkout@v4 in patrimonio-territorio/check.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
+      "owner": "core-team",
+      "exit_criterion": "check.yml usa actions/checkout@v7",
+      "review_by": "2027-06-30"
+    },
+    {
+      "repo": "senato-akn",
+      "workflow": "pipeline.yml",
+      "rule": "pipeline-detect-no-batch",
+      "subject": "pipeline",
+      "reason": "detect-paths senza batch risolvibile in senato-akn; debito G-11 in Fase 2",
+      "owner": "core-team",
+      "exit_criterion": "senato-akn fornisce run-batch-command/target run-batch/run-command con batch.txt oppure rimuove detect-paths",
+      "review_by": "2027-06-30"
+    }
+  ]
+}
