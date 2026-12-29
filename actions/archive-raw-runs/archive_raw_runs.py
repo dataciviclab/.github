@@ -8,17 +8,19 @@ Due modalita':
   solo gli artefatti prodotti da questa esecuzione (anche su runner persistenti).
 - ``archive`` (dopo sync/registry): legge lo snapshot e il manifest prodotto da
   ``sync-gcs``, sanifica e carica i JSON raw latest su ``dataciviclab-raw`` e i
-  run record arricchiti su ``dataciviclab-runs`` (con ``--if-generation-match=0``),
-  poi carica il riassunto della run GitHub.
+  run record arricchiti su ``dataciviclab-runs`` (con ``ifGenerationMatch=0``
+  via API Storage JSON diretta), poi carica il riassunto della run GitHub.
 
-Solo stdlib. Chiama ``gcloud storage cp`` (gia' autenticato dall'action con
-WIF/SA dedicato).
+Solo stdlib. Usa ``gcloud auth print-access-token`` (gia' autenticato
+dall'action con WIF/SA dedicato) e poi l'API Storage JSON: ``gcloud storage cp``
+richiederebbe permessi di lettura sul bucket incompatibili con ``objectCreator``.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -26,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,7 +51,17 @@ _SENSITIVE_PARAM_RE = re.compile(
     r"^x-goog-signature$|^x-goog-credential$|"
     r"^x-amz-signature$|^x-amz-credential$|^x-amz-security-token$)"
 )
+_SENSITIVE_PARAM_NAMES = (
+    r"(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"
+    r"credential|signature|sig|expires|auth|authorization|key|"
+    r"x-goog-signature|x-goog-credential|x-amz-signature|"
+    r"x-amz-credential|x-amz-security-token)"
+)
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
+_QUERY_PAIR_RE = re.compile(r"([?&])([^=&#\s\"'<>]+)=([^&#\s\"'<>]*)")
+_ENCODED_QUERY_PAIR_RE = re.compile(
+    r"(?i)(%3F|%26)([A-Za-z0-9_.%-]+?)(%3D)((?:(?!%26|%3F)[^\s\"'<>])*)"
+)
 _BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]+")
 _AUTH_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*)(?!\[REDACTED\])[^\s,;]+")
 _PRIVATE_KEY_RE = re.compile(
@@ -56,8 +69,10 @@ _PRIVATE_KEY_RE = re.compile(
     re.DOTALL,
 )
 _FORBIDDEN_TEXT_RE = re.compile(
-    r"(?i)((?:x-goog-signature|x-goog-credential|x-amz-signature|x-amz-credential)"
-    r"=(?!REDACTED\b)|Authorization\s*:\s*(?!\[REDACTED\])\S+|"
+    rf"(?i)((?:x-goog-signature|x-goog-credential|x-amz-signature|"
+    rf"x-amz-credential|x-amz-security-token)(?:=|%3D)(?!REDACTED\b)|"
+    rf"(?:[?&]|%3F|%26){_SENSITIVE_PARAM_NAMES}(?:=|%3D)(?!REDACTED\b)|"
+    r"Authorization\s*:\s*(?!\[REDACTED\])\S+|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+(?!\[REDACTED\])\S+)"
 )
 _SAFE_COMPONENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -69,6 +84,14 @@ class ArchiveError(RuntimeError):
 
 class UploadError(RuntimeError):
     """Errore di upload su GCS."""
+
+
+class _RetryableUploadError(RuntimeError):
+    """Errore transitorio (rete/5xx): il tentativo puo' essere ripetuto."""
+
+
+class _PreconditionConflict(RuntimeError):
+    """HTTP 412 su upload con ifGenerationMatch=0."""
 
 
 def _now_iso() -> str:
@@ -123,7 +146,12 @@ def _normalize_year(year: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _sanitize_url(url: str) -> tuple[str, bool]:
+def _is_sensitive_param(name: str) -> bool:
+    decoded = urllib.parse.unquote(name)
+    return bool(_SENSITIVE_PARAM_RE.search(decoded))
+
+
+def _sanitize_url(url: str, workspace: str, depth: int) -> tuple[str, bool]:
     try:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
@@ -139,12 +167,19 @@ def _sanitize_url(url: str) -> tuple[str, bool]:
         sanitized_pairs: list[tuple[str, str]] = []
         query_changed = False
         for key, value in pairs:
-            if _SENSITIVE_PARAM_RE.search(key):
+            if _is_sensitive_param(key):
                 sanitized_pairs.append((key, "REDACTED"))
                 if value != "REDACTED":
                     query_changed = True
-            else:
-                sanitized_pairs.append((key, value))
+                continue
+            if depth > 0 and value and any(ch in value for ch in ("://", "?", "=", "%")):
+                # Es. URL firmato codificato dentro un altro URL (?continue=https%3A...)
+                inner_value, inner_changed = _sanitize_string_core(value, workspace, depth - 1)
+                if inner_changed:
+                    sanitized_pairs.append((key, inner_value))
+                    query_changed = True
+                    continue
+            sanitized_pairs.append((key, value))
         if query_changed:
             query = urllib.parse.urlencode(sanitized_pairs, doseq=True)
             changed = True
@@ -153,7 +188,7 @@ def _sanitize_url(url: str) -> tuple[str, bool]:
     return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment)), True
 
 
-def _sanitize_string(value: str, workspace: str) -> tuple[str, bool]:
+def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, bool]:
     changed = False
     result = value
     if workspace:
@@ -168,12 +203,32 @@ def _sanitize_string(value: str, workspace: str) -> tuple[str, bool]:
 
     def _url_repl(match: re.Match[str]) -> str:
         nonlocal changed
-        sanitized, url_changed = _sanitize_url(match.group(0))
+        sanitized, url_changed = _sanitize_url(match.group(0), workspace, depth)
         if url_changed:
             changed = True
         return sanitized
 
     result = _URL_RE.sub(_url_repl, result)
+
+    def _query_repl(match: re.Match[str]) -> str:
+        nonlocal changed
+        sep, key, value = match.groups()
+        if _is_sensitive_param(key) and value != "REDACTED":
+            changed = True
+            return f"{sep}{key}=REDACTED"
+        return match.group(0)
+
+    result = _QUERY_PAIR_RE.sub(_query_repl, result)
+
+    def _encoded_query_repl(match: re.Match[str]) -> str:
+        nonlocal changed
+        sep, key, eq, value = match.groups()
+        if _is_sensitive_param(key) and value != "REDACTED":
+            changed = True
+            return f"{sep}{key}{eq}REDACTED"
+        return match.group(0)
+
+    result = _ENCODED_QUERY_PAIR_RE.sub(_encoded_query_repl, result)
 
     def _sub(pattern: re.Pattern[str], repl: Any, text: str) -> str:
         nonlocal changed
@@ -186,6 +241,10 @@ def _sanitize_string(value: str, workspace: str) -> tuple[str, bool]:
     result = _sub(_BEARER_RE, r"\1[REDACTED]", result)
     result = _sub(_AUTH_HEADER_RE, r"\1[REDACTED]", result)
     return result, changed
+
+
+def _sanitize_string(value: str, workspace: str) -> tuple[str, bool]:
+    return _sanitize_string_core(value, workspace, 3)
 
 
 def sanitize_payload(value: Any, workspace: str) -> tuple[Any, bool]:
@@ -311,16 +370,27 @@ def _access_token(gcloud: str) -> str:
     return _ACCESS_TOKEN
 
 
-def _upload_gcloud(
-    gcloud: str,
-    src: Path,
+def _error_detail(exc: urllib.error.HTTPError) -> str:
+    try:
+        payload = json.loads(exc.read().decode("utf-8", "replace"))
+    except (ValueError, OSError):
+        return ""
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            return str(error.get("message") or "")
+    return ""
+
+
+def _upload_once(
+    token: str,
+    payload: bytes,
     bucket: str,
     dest_path: str,
     *,
     precondition: bool,
-    api_base: str = DEFAULT_GCS_API_BASE,
+    api_base: str,
 ) -> None:
-    token = _access_token(gcloud)
     query = urllib.parse.urlencode(
         {
             "uploadType": "media",
@@ -331,7 +401,7 @@ def _upload_gcloud(
     url = f"{api_base.rstrip('/')}/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}/o?{query}"
     request = urllib.request.Request(
         url,
-        data=src.read_bytes(),
+        data=payload,
         method="POST",
         headers={
             "Authorization": f"Bearer {token}",
@@ -341,25 +411,78 @@ def _upload_gcloud(
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             if response.status not in (200, 201):
-                raise UploadError(
-                    f"upload GCS fallito (HTTP {response.status}) per {dest_path}"
-                )
+                raise _RetryableUploadError(f"HTTP {response.status}")
     except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            payload = json.loads(exc.read().decode("utf-8", "replace"))
-            if isinstance(payload, dict):
-                error = payload.get("error")
-                if isinstance(error, dict):
-                    detail = str(error.get("message") or "")
-        except (ValueError, OSError):
-            detail = ""
+        detail = _error_detail(exc)
         suffix = f": {detail[:240]}" if detail else ""
+        if exc.code == 412 and precondition:
+            raise _PreconditionConflict(detail) from exc
+        if exc.code == 429 or 500 <= exc.code < 600:
+            raise _RetryableUploadError(f"HTTP {exc.code}{suffix}") from exc
         raise UploadError(
             f"upload GCS fallito (HTTP {exc.code}) per gs://{bucket}/{dest_path}{suffix}"
         ) from exc
-    except urllib.error.URLError as exc:
-        raise UploadError(f"upload GCS fallito (rete) per {dest_path}: {exc.reason}") from exc
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise _RetryableUploadError(f"errore di rete: {reason}") from exc
+
+
+def _upload_gcloud(
+    gcloud: str,
+    src: Path,
+    bucket: str,
+    dest_path: str,
+    *,
+    precondition: bool,
+    api_base: str = DEFAULT_GCS_API_BASE,
+    max_attempts: int = 3,
+    backoff_seconds: float = 0.5,
+) -> str:
+    """Carica il file e ritorna ``uploaded`` o ``recovered_after_network_error``.
+
+    In caso di errore transitorio (rete/5xx) ritenta. Su ``runs`` un 412 al
+    retry dopo un tentativo ambiguo viene trattato come oggetto gia' scritto
+    dal primo tentativo (il path include run id + attempt + toolkit run id,
+    quindi e' unico per questa esecuzione); un 412 al primo tentativo resta
+    un errore di collisione.
+    """
+    token = _access_token(gcloud)
+    payload = src.read_bytes()
+    last_error: _RetryableUploadError | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            _upload_once(
+                token,
+                payload,
+                bucket,
+                dest_path,
+                precondition=precondition,
+                api_base=api_base,
+            )
+            return "recovered_after_network_error" if attempt > 1 else "uploaded"
+        except _PreconditionConflict as exc:
+            if precondition and attempt > 1:
+                print(
+                    "::warning::412 al retry dopo errore transitorio: "
+                    f"oggetto presumibilmente gia' scritto dal primo tentativo ({dest_path})"
+                )
+                return "recovered_after_network_error"
+            suffix = f": {str(exc)[:240]}" if str(exc) else ""
+            raise UploadError(
+                f"upload GCS fallito (HTTP 412) per gs://{bucket}/{dest_path}{suffix}"
+            ) from exc
+        except _RetryableUploadError as exc:
+            last_error = exc
+            if attempt < max_attempts:
+                time.sleep(backoff_seconds * attempt)
+                continue
+            raise UploadError(
+                f"upload GCS fallito dopo {max_attempts} tentativi per "
+                f"gs://{bucket}/{dest_path}: {exc}"
+            ) from exc
+    raise UploadError(
+        f"upload GCS fallito per gs://{bucket}/{dest_path}: {last_error or 'errore sconosciuto'}"
+    )
 
 
 def _materialize(payload: dict[str, Any], original: Path, tmp_dir: Path, name: str) -> Path:

@@ -659,6 +659,131 @@ def test_sanitizer_redige_segreti_url_path_e_key() -> None:
         archive._validate_sanitized_text("X-Goog-Signature=abc")
 
 
+@pytest.mark.policy
+def test_sanitizer_oscura_url_codificato_dentro_url_e_url_relativo() -> None:
+    workspace = "/home/runner/work/repo/repo"
+    nested = (
+        "https://example.test/redirect?continue="
+        "https%3A%2F%2Fother.test%2Fcb%3FX-Goog-Signature%3DSECRETSIG%26ok%3D1"
+    )
+    relative_error = "Max retries exceeded with url: /v1?api_key=SECRETKEY&page=2"
+    relative_signed = "retry /v1?X-Goog-Signature=SECRETSIG&ok=1"
+    payload = {
+        "url": nested,
+        "error": relative_error,
+        "other": relative_signed,
+    }
+    sanitized, changed = archive.sanitize_payload(payload, workspace)
+    assert changed is True
+    dumped = json.dumps(sanitized, ensure_ascii=False)
+    for secret in ("SECRETSIG", "SECRETKEY"):
+        assert secret not in dumped
+    assert "ok%3D1" in sanitized["url"] or "ok=1" in sanitized["url"] or "ok%3D1" in dumped
+    assert sanitized["error"] == "Max retries exceeded with url: /v1?api_key=REDACTED&page=2"
+    assert sanitized["other"] == "retry /v1?X-Goog-Signature=REDACTED&ok=1"
+    archive._validate_sanitized_text(dumped)
+    with pytest.raises(archive.ArchiveError):
+        archive._validate_sanitized_text(relative_error)
+
+
+@pytest.mark.policy
+def test_upload_remote_disconnected_retry_e_412_recuperato(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import http.client
+    import io
+    import urllib.error
+
+    src = tmp_path / "payload.json"
+    src.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(archive, "_ACCESS_TOKEN", "fake-token")
+    monkeypatch.setattr(archive.time, "sleep", lambda _seconds: None)
+    calls: list[str] = []
+
+    def fake_urlopen(request, timeout=60):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise http.client.RemoteDisconnected("closed without response")
+        raise urllib.error.HTTPError(
+            request.full_url,
+            412,
+            "Precondition Failed",
+            {},
+            io.BytesIO(b'{"error":{"message":"Precondition Failed"}}'),
+        )
+
+    monkeypatch.setattr(archive.urllib.request, "urlopen", fake_urlopen)
+    status = archive._upload_gcloud(
+        "gcloud",
+        src,
+        "dataciviclab-runs",
+        "prefix/run.json",
+        precondition=True,
+        backoff_seconds=0,
+    )
+    assert status == "recovered_after_network_error"
+    assert len(calls) == 2
+
+
+@pytest.mark.policy
+def test_upload_remote_disconnected_fallisce_dopo_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import http.client
+
+    src = tmp_path / "payload.json"
+    src.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(archive, "_ACCESS_TOKEN", "fake-token")
+    monkeypatch.setattr(archive.time, "sleep", lambda _seconds: None)
+    calls: list[str] = []
+
+    def fake_urlopen(request, timeout=60):
+        calls.append(request.full_url)
+        raise http.client.RemoteDisconnected("closed")
+
+    monkeypatch.setattr(archive.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(archive.UploadError):
+        archive._upload_gcloud(
+            "gcloud",
+            src,
+            "dataciviclab-runs",
+            "prefix/run.json",
+            precondition=True,
+            backoff_seconds=0,
+        )
+    assert len(calls) == 3
+
+
+@pytest.mark.policy
+def test_upload_412_al_primo_tentativo_resta_errore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.error
+
+    src = tmp_path / "payload.json"
+    src.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(archive, "_ACCESS_TOKEN", "fake-token")
+    monkeypatch.setattr(archive.time, "sleep", lambda _seconds: None)
+    calls: list[str] = []
+
+    def fake_urlopen(request, timeout=60):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(
+            request.full_url,
+            412,
+            "Precondition Failed",
+            {},
+            io.BytesIO(b'{"error":{"message":"Precondition Failed"}}'),
+        )
+
+    monkeypatch.setattr(archive.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(archive.UploadError):
+        archive._upload_gcloud(
+            "gcloud",
+            src,
+            "dataciviclab-runs",
+            "prefix/run.json",
+            precondition=True,
+            backoff_seconds=0,
+        )
+    assert len(calls) == 1
+
+
 @pytest.mark.contract
 def test_nessun_nuovo_artefatto_registra_comunque_il_riassunto(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"

@@ -389,6 +389,30 @@ def test_per_dataset_clean_fallito_non_sincronizza_mart(tmp_path: Path, monkeypa
 
 
 @pytest.mark.contract
+def test_manifest_hash_dal_file_parquet_non_dal_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    payload = b"contenuto-reale"
+    _make_year(out_dir, "clean", "demo", 2020, parquet_name="demo.parquet", payload=payload)
+    meta_path = out_dir / "clean" / "demo" / "2020" / "metadata.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["outputs"][0]["sha256"] = "0" * 64
+    meta["outputs"][0]["bytes"] = 1
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    code, manifest, _commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="repo",
+        pattern="flat",
+    )
+
+    assert code == 0
+    obj = manifest["layers"]["clean"]["partitions"][0]["objects"][0]
+    assert obj["sha256"] == _sha(payload)
+    assert obj["bytes"] == len(payload)
+
+
+@pytest.mark.contract
 def test_sync_pattern_non_valido_fallisce_col_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out_dir = tmp_path / "out" / "data"
     _make_year(out_dir, "clean", "demo", 2020, parquet_name="demo.parquet", payload=b"clean")

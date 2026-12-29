@@ -79,34 +79,18 @@ def _objects_for_dir(
     dataset: str,
     year: str | None,
     recurse: bool,
-    outputs: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     if recurse:
         parquets = sorted(path for path in local_dir.rglob("*.parquet") if path.is_file())
     else:
         parquets = sorted(path for path in local_dir.glob("*.parquet") if path.is_file())
 
-    by_rel: dict[str, dict[str, Any]] = {}
-    by_name: dict[str, dict[str, Any]] = {}
-    for out in outputs:
-        if not isinstance(out, dict):
-            continue
-        fname = out.get("file")
-        if not isinstance(fname, str) or not fname:
-            continue
-        by_rel[fname] = out
-        by_name[Path(fname).name] = out
-
     objects: list[dict[str, Any]] = []
     for parquet in parquets:
         rel = parquet.relative_to(local_dir).as_posix()
-        out = by_rel.get(rel) or by_name.get(parquet.name)
-        if out and out.get("sha256"):
-            sha = str(out["sha256"])
-            size = int(out.get("bytes", parquet.stat().st_size))
-        else:
-            sha = _sha256_file(parquet)
-            size = parquet.stat().st_size
+        # Hash del file che finisce davvero sul bucket, non solo del metadata.
+        sha = _sha256_file(parquet)
+        size = parquet.stat().st_size
         parts = [prefix, dataset]
         if year is not None:
             parts.append(year)
@@ -125,7 +109,6 @@ def _partition_entry(
 ) -> dict[str, Any]:
     meta_path = local_dir / "metadata.json"
     meta = _load_json(meta_path) if meta_path.is_file() else {}
-    outputs = meta.get("outputs") if isinstance(meta.get("outputs"), list) else []
     year_value: int | str = int(year) if str(year).isdigit() else year
     objects = _objects_for_dir(
         local_dir,
@@ -133,7 +116,6 @@ def _partition_entry(
         dataset=dataset,
         year=str(year),
         recurse=True,
-        outputs=outputs,
     )
     entry: dict[str, Any] = {
         "dataset": dataset,
@@ -162,14 +144,12 @@ def _dataset_tables_entry(
 ) -> dict[str, Any] | None:
     meta_path = local_dir / "metadata.json"
     meta = _load_json(meta_path) if meta_path.is_file() else {}
-    outputs = meta.get("outputs") if isinstance(meta.get("outputs"), list) else []
     objects = _objects_for_dir(
         local_dir,
         prefix=prefix,
         dataset=dataset,
         year=None,
         recurse=False,
-        outputs=outputs,
     )
     if require_parquet and not objects:
         return None
