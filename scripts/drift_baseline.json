@@ -82,40 +82,10 @@
     {
       "repo": "gu-monitor",
       "workflow": "ci.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v4 in gu-monitor/ci.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "ci.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "gu-monitor",
-      "workflow": "ci.yml",
       "rule": "python-ci-inline",
       "reason": "lint/test inline nel workflow gu-monitor; migrazione a python-ci@main in Fase 2 (G-07)",
       "owner": "core-team",
       "exit_criterion": "ci.yml usa dataciviclab/.github/actions/python-ci",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "gu-monitor",
-      "workflow": "daily-update.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v4 in gu-monitor; migrazione a v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "daily-update.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "gu-monitor",
-      "workflow": "rebuild.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v4 in gu-monitor; migrazione a v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "rebuild.yml usa actions/checkout@v7",
       "review_by": "2027-06-30"
     },
     {
@@ -140,50 +110,10 @@
     {
       "repo": "italia-corpus",
       "workflow": "derive-smoke.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v6.0.3 in italia-corpus/derive-smoke.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "derive-smoke.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "derive-smoke.yml",
-      "rule": "action-version",
-      "subject": "actions/setup-python",
-      "reason": "actions/setup-python@v6.2.0 in italia-corpus/derive-smoke.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "derive-smoke.yml usa actions/setup-python@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "derive-smoke.yml",
       "rule": "setup-python-inline",
       "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
       "owner": "core-team",
       "exit_criterion": "derive-smoke.yml usa dataciviclab/.github/actions/python-setup",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "pipeline.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v6.0.3 in italia-corpus/pipeline.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "pipeline.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "pipeline.yml",
-      "rule": "action-version",
-      "subject": "actions/setup-python",
-      "reason": "actions/setup-python@v6.2.0 in italia-corpus/pipeline.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "pipeline.yml usa actions/setup-python@v7",
       "review_by": "2027-06-30"
     },
     {
@@ -202,26 +132,6 @@
       "reason": "workflow legacy con setup-python inline; migrazione a python-setup@main in Fase 2 (G-07)",
       "owner": "core-team",
       "exit_criterion": "pipeline.yml usa dataciviclab/.github/actions/python-setup",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "test.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v6.0.3 in italia-corpus/test.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "test.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
-      "repo": "italia-corpus",
-      "workflow": "test.yml",
-      "rule": "action-version",
-      "subject": "actions/setup-python",
-      "reason": "actions/setup-python@v6.2.0 in italia-corpus/test.yml; migrazione alla versione canonica actions/setup-python@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "test.yml usa actions/setup-python@v7",
       "review_by": "2027-06-30"
     },
     {
