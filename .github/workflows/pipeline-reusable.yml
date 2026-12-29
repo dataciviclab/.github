@@ -365,11 +365,21 @@ jobs:
       # persistenti/clean:false) si archiviano solo gli artefatti di questa
       # esecuzione. E' l'unico passo dell'archivio che sta prima del run.
       - name: Snapshot archive inputs (pre-run)
+        id: archive-snapshot
+        # Lo snapshot non deve mai impedire l'avvio della pipeline: se fallisce,
+        # l'archivio a fine run viene saltato (gate sull'outcome) ma run/sync
+        # proseguono normalmente.
+        continue-on-error: true
         if: ${{ inputs.archive-raw-runs == 'true' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && steps.run-cmd.outcome == 'success' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         uses: dataciviclab/.github/actions/archive-raw-runs@main
         with:
           mode: snapshot
           snapshot-dir: ${{ runner.temp }}/dcl-archive
+
+      - name: Warn archive snapshot failed
+        if: ${{ steps.archive-snapshot.outcome == 'failure' }}
+        run: |
+          echo "::warning::snapshot archivio pre-run fallito: archivio RAW/runs saltato per questa run"
 
       # ── Run datasets ────────────────────────────────────────────────
       - name: Run datasets
@@ -499,7 +509,7 @@ jobs:
       # in mancanza (es. verify fallito) il record registra comunque l'esito.
       # Flag archive-raw-runs default "false" per rollout graduale.
       - name: Archive raw metadata and run records
-        if: ${{ !cancelled() && inputs.archive-raw-runs == 'true' && steps.run-cmd.outcome == 'success' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        if: ${{ !cancelled() && inputs.archive-raw-runs == 'true' && steps.run-cmd.outcome == 'success' && steps.gcs-prefix.outcome != 'failure' && steps.archive-snapshot.outcome == 'success' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
         uses: dataciviclab/.github/actions/archive-raw-runs@main
         with:
           mode: archive

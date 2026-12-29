@@ -687,6 +687,79 @@ def test_sanitizer_oscura_url_codificato_dentro_url_e_url_relativo() -> None:
 
 
 @pytest.mark.policy
+def test_sanitizer_oscura_coppie_sensibili_in_testo_libero() -> None:
+    payload = {
+        "error": "Request failed: api_key=SECRETKEY in body; token=SECRETTOKEN",
+        "other": "connection ok, key=SECRETPLAIN",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for secret in ("SECRETKEY", "SECRETTOKEN", "SECRETPLAIN"):
+        assert secret not in dumped
+    assert "api_key=REDACTED" in sanitized["error"]
+    assert "token=REDACTED" in sanitized["error"]
+    assert sanitized["other"] == "connection ok, key=REDACTED"
+    archive._validate_sanitized_payload(sanitized)
+    with pytest.raises(archive.ArchiveError):
+        archive._validate_sanitized_text("Request failed: api_key=SECRET")
+
+
+@pytest.mark.policy
+def test_sanitizer_quotes_colon_access_token_client_secret_e_multiencoding() -> None:
+    import urllib.parse
+
+    triple = (
+        "https://x.test/a?go="
+        + urllib.parse.quote(
+            "https://y.test/b?next="
+            + urllib.parse.quote(
+                "https://z.test/c?go="
+                + urllib.parse.quote("https://w.test/d?X-Goog-Signature=SECRET5")
+            ),
+            safe="",
+        )
+    )
+    relative = "retry " + urllib.parse.quote(
+        "/b?go=" + urllib.parse.quote("https://z.test/c?X-Goog-Signature=SECRET6"),
+        safe="",
+    )
+    payload = {
+        "forms": (
+            "api_key='SECRET1'; api_key: SECRET2; "
+            "access_token=SECRET3 client_secret=SECRET4"
+        ),
+        "triple": triple,
+        "relative": relative,
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for secret in ("SECRET1", "SECRET2", "SECRET3", "SECRET4", "SECRET5", "SECRET6"):
+        assert secret not in dumped
+    assert "api_key='REDACTED'" in sanitized["forms"]
+    assert "api_key: REDACTED" in sanitized["forms"]
+    assert "access_token=REDACTED" in sanitized["forms"]
+    assert "client_secret=REDACTED" in sanitized["forms"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
+def test_validazione_payload_non_scarta_quote_o_newline_dopo_serializzazione(tmp_path: Path) -> None:
+    payload = {
+        "error": 'key="abc" and key=\nnext line',
+    }
+    sanitized, _ = archive.sanitize_payload(payload, "/ws")
+    # key="abc" viene oscurato; key= a fine riga non deve far fallire la validazione.
+    assert sanitized["error"].startswith('key="REDACTED"')
+    archive._validate_sanitized_payload(sanitized)
+    raw_path = tmp_path / "raw.json"
+    raw_path.write_text(json.dumps(payload), encoding="utf-8")
+    prepared = archive._prepare_json(raw_path, "/ws")
+    assert "abc" not in json.dumps(prepared["object"])
+
+
+@pytest.mark.policy
 def test_upload_remote_disconnected_retry_e_412_recuperato(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import http.client
     import io
