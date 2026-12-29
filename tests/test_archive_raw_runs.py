@@ -653,8 +653,7 @@ def test_sanitizer_redige_segreti_url_path_e_key() -> None:
     assert sanitized["paths"] == ["_local/seed/file.csv"]
     assert "abcdef123456" not in json.dumps(sanitized)
     assert "PRIVATE KEY" not in json.dumps(sanitized)
-    text = json.dumps(sanitized)
-    archive._validate_sanitized_text(text)
+    archive._validate_sanitized_payload(sanitized)
     with pytest.raises(archive.ArchiveError):
         archive._validate_sanitized_text("X-Goog-Signature=abc")
 
@@ -695,11 +694,12 @@ def test_sanitizer_oscura_coppie_sensibili_in_testo_libero() -> None:
     sanitized, changed = archive.sanitize_payload(payload, "/ws")
     assert changed is True
     dumped = json.dumps(sanitized)
-    for secret in ("SECRETKEY", "SECRETTOKEN", "SECRETPLAIN"):
+    for secret in ("SECRETKEY", "SECRETTOKEN"):
         assert secret not in dumped
     assert "api_key=REDACTED" in sanitized["error"]
     assert "token=REDACTED" in sanitized["error"]
-    assert sanitized["other"] == "connection ok, key=REDACTED"
+    # "key=" da solo non e' piu' oscurato nel testo libero (diagnostica SDMX/key primarie)
+    assert sanitized["other"] == "connection ok, key=SECRETPLAIN"
     archive._validate_sanitized_payload(sanitized)
     with pytest.raises(archive.ArchiveError):
         archive._validate_sanitized_text("Request failed: api_key=SECRET")
@@ -745,18 +745,97 @@ def test_sanitizer_quotes_colon_access_token_client_secret_e_multiencoding() -> 
 
 
 @pytest.mark.policy
+def test_sanitizer_json_in_messaggio_e_diagnostica_preservata() -> None:
+    payload = {
+        "json_msg": 'errore: {"api_key": "SECRETJSON", "primary_key": ["a"]}',
+        "sdmx": "SDMX error: ... and key=IT1:0001 in series",
+        "pk": "primary_key: [codice]",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    assert "SECRETJSON" not in json.dumps(sanitized)
+    assert sanitized["json_msg"] == 'errore: {"api_key": "[REDACTED]", "primary_key": ["a"]}'
+    assert sanitized["sdmx"] == payload["sdmx"]
+    assert sanitized["pk"] == payload["pk"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
+def test_sanitizer_prefissi_header_json_escape_e_query_sensibili() -> None:
+    payload = {
+        "prefissi": (
+            "ENTSOE_API_KEY=S1 GITHUB_TOKEN=S2 AWS_SECRET_ACCESS_KEY=S3 "
+            'x_api_key="S4"'
+        ),
+        "short": "sig=S5 auth: S6 authorization=S7",
+        "headers": "X-Api-Key: S8; Ocp-Apim-Subscription-Key: S9",
+        "json_escaped": r'{\"api_key\": \"S10\", \"primary_key\": [\"ok\"]}',
+        "json_prefixed": '{"ENTSOE_API_KEY": "S11"}',
+        "query": "url https://x.test/a?subscription-key=S12&ok=1",
+        "camel": "securityToken=S13",
+        "diag": "primary_key: [codice]; and key=IT1:0001",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for i in range(1, 14):
+        assert f"S{i}" not in dumped.replace(f"S1{0}", "")
+    assert "ENTSOE_API_KEY=REDACTED" in sanitized["prefissi"]
+    assert "GITHUB_TOKEN=REDACTED" in sanitized["prefissi"]
+    assert "AWS_SECRET_ACCESS_KEY=REDACTED" in sanitized["prefissi"]
+    assert 'x_api_key="REDACTED"' in sanitized["prefissi"]
+    assert sanitized["short"] == "sig=REDACTED auth: REDACTED authorization=REDACTED"
+    assert "X-Api-Key: REDACTED" in sanitized["headers"]
+    assert "Ocp-Apim-Subscription-Key: REDACTED" in sanitized["headers"]
+    assert "S10" not in sanitized["json_escaped"]
+    assert "primary_key" in sanitized["json_escaped"]
+    assert sanitized["json_prefixed"] == '{"ENTSOE_API_KEY": "[REDACTED]"}'
+    assert "subscription-key=REDACTED" in sanitized["query"]
+    assert sanitized["camel"] == "securityToken=REDACTED"
+    assert sanitized["diag"] == payload["diag"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
+def test_sanitizer_json_apici_singoli_escape_key_bare_e_appid() -> None:
+    payload = {
+        "single": "{'api_key': 'SECRET1', 'token': 'SECRET2'}",
+        "escaped_internal": r'{"password": "a\"bSECRET3"}',
+        "escaped_json": r'{\"api_key\": \"SECRET4\"}',
+        "key": '{"key": "SECRET5"}',
+        "bare": '{"api_key": 12345}',
+        "url": "https://x.test/a?appid=SECRET6&ok=1",
+        "diag": "primary_key: [codice] and key=IT1:0001",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for i in range(1, 7):
+        assert f"SECRET{i}" not in dumped
+    assert sanitized["single"] == "{'api_key': '[REDACTED]', 'token': '[REDACTED]'}"
+    assert sanitized["escaped_internal"] == '{"password": "[REDACTED]"}'
+    assert sanitized["escaped_json"] == r'{\"api_key\": \"[REDACTED]\"}'
+    assert sanitized["key"] == '{"key": "[REDACTED]"}'
+    assert sanitized["bare"] == '{"api_key": "[REDACTED]"}'
+    assert sanitized["url"] == "https://x.test/a?appid=REDACTED&ok=1"
+    assert sanitized["diag"] == payload["diag"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
 def test_validazione_payload_non_scarta_quote_o_newline_dopo_serializzazione(tmp_path: Path) -> None:
     payload = {
         "error": 'key="abc" and key=\nnext line',
     }
-    sanitized, _ = archive.sanitize_payload(payload, "/ws")
-    # key="abc" viene oscurato; key= a fine riga non deve far fallire la validazione.
-    assert sanitized["error"].startswith('key="REDACTED"')
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    # key=... in testo libero resta diagnostica (non e' un segreto riconosciuto)
+    assert changed is False
+    assert sanitized["error"] == payload["error"]
     archive._validate_sanitized_payload(sanitized)
     raw_path = tmp_path / "raw.json"
     raw_path.write_text(json.dumps(payload), encoding="utf-8")
     prepared = archive._prepare_json(raw_path, "/ws")
-    assert "abc" not in json.dumps(prepared["object"])
+    assert "next line" in json.dumps(prepared["object"])
 
 
 @pytest.mark.policy
