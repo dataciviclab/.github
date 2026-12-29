@@ -797,6 +797,32 @@ def test_sanitizer_prefissi_header_json_escape_e_query_sensibili() -> None:
 
 
 @pytest.mark.policy
+def test_sanitizer_json_apici_singoli_escape_key_bare_e_appid() -> None:
+    payload = {
+        "single": "{'api_key': 'SECRET1', 'token': 'SECRET2'}",
+        "escaped_internal": r'{"password": "a\"bSECRET3"}',
+        "escaped_json": r'{\"api_key\": \"SECRET4\"}',
+        "key": '{"key": "SECRET5"}',
+        "bare": '{"api_key": 12345}',
+        "url": "https://x.test/a?appid=SECRET6&ok=1",
+        "diag": "primary_key: [codice] and key=IT1:0001",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for i in range(1, 7):
+        assert f"SECRET{i}" not in dumped
+    assert sanitized["single"] == "{'api_key': '[REDACTED]', 'token': '[REDACTED]'}"
+    assert sanitized["escaped_internal"] == '{"password": "[REDACTED]"}'
+    assert sanitized["escaped_json"] == r'{\"api_key\": \"[REDACTED]\"}'
+    assert sanitized["key"] == '{"key": "[REDACTED]"}'
+    assert sanitized["bare"] == '{"api_key": "[REDACTED]"}'
+    assert sanitized["url"] == "https://x.test/a?appid=REDACTED&ok=1"
+    assert sanitized["diag"] == payload["diag"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
 def test_validazione_payload_non_scarta_quote_o_newline_dopo_serializzazione(tmp_path: Path) -> None:
     payload = {
         "error": 'key="abc" and key=\nnext line',
