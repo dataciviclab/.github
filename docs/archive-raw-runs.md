@@ -15,7 +15,7 @@ e puntatori atomici serve un design separato.
 
 ## Attivazione
 
-Default `archive-raw-runs: "true"`. Per disattivarlo in un caller passare `"false". Per attivarlo esplicitamente (es. trial):
+Default `archive-raw-runs: "true"`. Per disattivarlo in un caller passare `"false"`. Per attivarlo esplicitamente (es. trial):
 
 ```yaml
 uses: dataciviclab/.github/.github/workflows/pipeline-reusable.yml@main

@@ -7,13 +7,10 @@ loro repository.
 ## Rollback del sync condiviso (senza intervenire sui singoli repo)
 
 1. **Revert del merge di `.github#66` su `main`** (procedura consigliata).
-   Usare il pulsante **Revert** della PR/commit su GitHub (apre una PR di
-   revert) oppure, se autorizzato e compatibile con la branch protection:
-   ```bash
-   git checkout main && git pull --ff-only
-   git revert -m 1 <merge_sha>   # oppure git revert <squash_sha>
-   git push origin main
-   ```
+   Su `main` serve una PR con approvazione: aprire una PR di revert (pulsante
+   **Revert** della PR/commit su GitHub, oppure `git revert` su un branch e PR)
+   e farla approvare prima del merge. Il push diretto su `main` non è
+   utilizzabile con la branch protection.
    Dopo il merge del revert, ogni nuova run dei chiamanti carica il vecchio
    `pipeline-reusable.yml` con gli step inline `Sync to GCS (flat)` /
    `Sync to GCS (per-dataset)`. Non serve modificare workflow, secret o branch
@@ -21,25 +18,30 @@ loro repository.
 2. **Cosa non serve**: nessun rollback dati. `sync-gcs` usa gli stessi comandi
    `gsutil`, gli stessi bucket e gli stessi path degli step storici; non
    cancella oggetti (`rsync` senza `-d`). Clean e mart restano coerenti.
-3. **Archivio RAW/runs**: resta spento di default (`archive-raw-runs: "false"`).
-   Il revert del workflow rimuove anche lo step di archivio; i bucket
+3. **Archivio RAW/runs**: dal default `archive-raw-runs: "true"` l'archivio
+   e' attivo su tutti i repo; per fermarlo senza toccare il sync si può passare
+   `"false"` in un repo o fare revert della PR di default. Il revert del
+   workflow `pipeline-reusable.yml` rimuove anche lo step di archivio; i bucket
    `dataciviclab-raw`/`dataciviclab-runs` non impattano il sync e possono
-   restare. Se l'archivio fosse gia' stato attivato, dopo il revert non riceve
-   piu' scritture; gli oggetti gia' scritti sono immutabili e non vanno toccati
-   per il rollback del sync.
+   restare. Dopo il revert non ricevono piu' scritture; gli oggetti gia'
+   scritti sono immutabili rispetto al publisher e non vanno toccati per il
+   rollback del sync.
 4. **Verifica dopo il rollback**:
    - i log della prima run successiva mostrano `Sync to GCS (flat)` o
      `Sync to GCS (per-dataset)` come step inline (non `Run dataciviclab/.github/actions/sync-gcs`);
    - nessuno step `Archive raw metadata and run records`;
    - parquet clean/mart aggiornati come prima (timestamp/oggetti su GCS).
-5. **Run in volo**: le run gia' partite possono terminare con la revisione del
-   workflow caricata all'avvio; il rollback vale dalle run successive.
+5. **Run in volo e nuovo tentativo**: le run gia' partite possono terminare con
+   la revisione del workflow caricata all'avvio; il rollback vale dalle run
+   successive. Per riprovare dopo un rollback usare una **nuova esecuzione
+   manuale** (`workflow_dispatch`) del workflow aggiornato, non "Re-run" della
+   run precedente (riusa la revisione vecchia del workflow).
 
 ## Rollback del solo archivio
 
-Se dopo l'attivazione dell'archivio si vuole solo fermarlo senza toccare il
-sync: riportare `archive-raw-runs` a `"false"` nel default del workflow (o nel
-chiamante interessato) con PR/revert. Gli oggetti gia' caricati restano; il
+Se si vuole solo fermare l'archivio senza toccare il sync: passare
+`archive-raw-runs: "false"` nel chiamante o riportare il default a `"false"`
+con PR/revert. Gli oggetti gia' caricati restano; il
 record della run indica `sync_ok` e la provenienza RAW, quindi non servono
 correzioni retroattive.
 

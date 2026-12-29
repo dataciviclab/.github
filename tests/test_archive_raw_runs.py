@@ -761,6 +761,42 @@ def test_sanitizer_json_in_messaggio_e_diagnostica_preservata() -> None:
 
 
 @pytest.mark.policy
+def test_sanitizer_prefissi_header_json_escape_e_query_sensibili() -> None:
+    payload = {
+        "prefissi": (
+            "ENTSOE_API_KEY=S1 GITHUB_TOKEN=S2 AWS_SECRET_ACCESS_KEY=S3 "
+            'x_api_key="S4"'
+        ),
+        "short": "sig=S5 auth: S6 authorization=S7",
+        "headers": "X-Api-Key: S8; Ocp-Apim-Subscription-Key: S9",
+        "json_escaped": r'{\"api_key\": \"S10\", \"primary_key\": [\"ok\"]}',
+        "json_prefixed": '{"ENTSOE_API_KEY": "S11"}',
+        "query": "url https://x.test/a?subscription-key=S12&ok=1",
+        "camel": "securityToken=S13",
+        "diag": "primary_key: [codice]; and key=IT1:0001",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for i in range(1, 14):
+        assert f"S{i}" not in dumped.replace(f"S1{0}", "")
+    assert "ENTSOE_API_KEY=REDACTED" in sanitized["prefissi"]
+    assert "GITHUB_TOKEN=REDACTED" in sanitized["prefissi"]
+    assert "AWS_SECRET_ACCESS_KEY=REDACTED" in sanitized["prefissi"]
+    assert 'x_api_key="REDACTED"' in sanitized["prefissi"]
+    assert sanitized["short"] == "sig=REDACTED auth: REDACTED authorization=REDACTED"
+    assert "X-Api-Key: REDACTED" in sanitized["headers"]
+    assert "Ocp-Apim-Subscription-Key: REDACTED" in sanitized["headers"]
+    assert "S10" not in sanitized["json_escaped"]
+    assert "primary_key" in sanitized["json_escaped"]
+    assert sanitized["json_prefixed"] == '{"ENTSOE_API_KEY": "[REDACTED]"}'
+    assert "subscription-key=REDACTED" in sanitized["query"]
+    assert sanitized["camel"] == "securityToken=REDACTED"
+    assert sanitized["diag"] == payload["diag"]
+    archive._validate_sanitized_payload(sanitized)
+
+
+@pytest.mark.policy
 def test_validazione_payload_non_scarta_quote_o_newline_dopo_serializzazione(tmp_path: Path) -> None:
     payload = {
         "error": 'key="abc" and key=\nnext line',

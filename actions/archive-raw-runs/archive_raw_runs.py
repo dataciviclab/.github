@@ -47,22 +47,34 @@ _SECRET_KEY_RE = re.compile(
 )
 _SENSITIVE_PARAM_RE = re.compile(
     r"(?i)(token|secret|password|passwd|api[_-]?key|access[_-]?key|"
+    r"subscription[_-]?key|security[_-]?token|"
     r"credential|signature|^sig$|^expires$|^auth$|^authorization$|^key$|"
     r"^x-goog-signature$|^x-goog-credential$|"
     r"^x-amz-signature$|^x-amz-credential$|^x-amz-security-token$)"
 )
 _SENSITIVE_PARAM_NAMES = (
     r"(?:access_token|client_secret|refresh_token|id_token|"
+    r"subscription[_-]?key|security[_-]?token|"
     r"token|secret|password|passwd|api[_-]?key|access[_-]?key|"
     r"credential|signature|sig|expires|auth|authorization|key|"
     r"x-goog-signature|x-goog-credential|x-amz-signature|"
     r"x-amz-credential|x-amz-security-token)"
 )
+_JSON_SECRET_NAMES = (
+    r"(?:access_token|client_secret|refresh_token|id_token|private[_-]?key|"
+    r"client[_-]?secret|api[_-]?key|access[_-]?key|subscription[_-]?key|"
+    r"security[_-]?token|token|secret|password|passwd|credential|signature|"
+    r"sig|expires|authorization|auth|"
+    r"x-goog-signature|x-goog-credential|x-amz-signature|"
+    r"x-amz-credential|x-amz-security-token)"
+)
 _FREETEXT_SECRET_NAMES = (
     r"(?:access_token|client_secret|refresh_token|id_token|private[_-]?key|"
-    r"client[_-]?secret|api[_-]?key|access[_-]?key|token|secret|password|passwd|"
-    r"credential|signature|x-goog-signature|x-goog-credential|"
-    r"x-amz-signature|x-amz-credential|x-amz-security-token)"
+    r"client[_-]?secret|api[_-]?key|access[_-]?key|subscription[_-]?key|"
+    r"security[_-]?token|token|secret|password|passwd|"
+    r"credential|signature|sig|authorization|auth|"
+    r"x-goog-signature|x-goog-credential|x-amz-signature|"
+    r"x-amz-credential|x-amz-security-token)"
 )
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 _QUERY_PAIR_RE = re.compile(r"([?&])([^=&#\s\"'<>]+)=([^&#\s\"'<>]*)")
@@ -70,12 +82,12 @@ _ENCODED_QUERY_PAIR_RE = re.compile(
     r"(?i)(%3F|%26)([A-Za-z0-9_.%-]+?)(%3D)((?:(?!%26|%3F)[^\s\"'<>])*)"
 )
 _FREETEXT_SECRET_RE = re.compile(
-    rf"(?i)(?<![A-Za-z0-9_\-])({_FREETEXT_SECRET_NAMES})([ \t]*[=:][ \t]*)"
+    rf"(?i)(?<![A-Za-z0-9])({_FREETEXT_SECRET_NAMES})([ \t]*[=:][ \t]*)"
     r"(?:([\"'])([^\r\n\"']*?)\3|([^\s\"'<>;,&]+))"
 )
 _JSON_SECRET_PAIR_RE = re.compile(
-    rf'(?i)(?:"({_SENSITIVE_PARAM_NAMES})"|\'({_SENSITIVE_PARAM_NAMES})\')'
-    r'([ \t]*:[ \t]*)(?:"((?:\\.|[^"\\])*)"|\'((?:\\.|[^\'\\])*)\')'
+    rf'(?i)(\\?")((?:[A-Za-z0-9_\-]*[_\-])?{_JSON_SECRET_NAMES})(\\?")'
+    r'([ \t]*:[ \t]*)(\\?")((?:\\.|[^"\\])*?)(\\?")'
 )
 _BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]+")
 _AUTH_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*)(?!\s*\[REDACTED\])[^\r\n,;]+")
@@ -288,15 +300,11 @@ def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, 
 
     def _json_secret_repl(match: re.Match[str]) -> str:
         nonlocal changed
-        dq_key, sq_key, sep, dq_value, sq_value = match.groups()
-        key = dq_key or sq_key
-        value = dq_value if dq_value is not None else sq_value
+        oq, key, kq, sep, vq, value, cq = match.groups()
         if value is None or _is_sanitized_value(value) or value == "[REDACTED]":
             return match.group(0)
         changed = True
-        if dq_key is not None:
-            return f'"{key}"{sep}"[REDACTED]"'
-        return f"'{key}'{sep}'[REDACTED]'"
+        return f"{oq}{key}{kq}{sep}{vq}[REDACTED]{cq}"
 
     result = _JSON_SECRET_PAIR_RE.sub(_json_secret_repl, result)
 
