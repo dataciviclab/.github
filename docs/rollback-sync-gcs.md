@@ -43,6 +43,15 @@ chiamante interessato) con PR/revert. Gli oggetti gia' caricati restano; il
 record della run indica `sync_ok` e la provenienza RAW, quindi non servono
 correzioni retroattive.
 
+**Cosa NON e' l'archivio RAW/runs**: e' un archivio operativo di lineage e
+audit, non un release store immutabile, un puntatore di release o un meccanismo
+di rollback dei dati. `raw` e' latest-only (sovrascritto), `runs` e'
+append-only per i record delle run; clean/mart sono sincronizzati in-place con
+`rsync` senza swap atomico. Il record dice cosa e' stato sincronizzato e gli
+hash, ma non permette di ripristinare una versione precedente di clean/mart;
+per quello serve un design separato (release versionate + puntatore/manifest
+atomico).
+
 ## Note operative
 
 - Non fare force-push su `main`: il revert e' tracciato e reversibile.
