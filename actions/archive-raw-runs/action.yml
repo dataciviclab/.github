@@ -8,8 +8,8 @@ description: |
   - modalita' `archive` (dopo sync/registry): consuma il manifest di
     `sync-gcs`, carica i JSON RAW latest su `dataciviclab-raw` e i run record
     arricchiti (hash raw, esito pubblicazione, contesto GitHub) su
-    `dataciviclab-runs` con `--if-generation-match=0`, poi carica il riassunto
-    della run GitHub.
+    `dataciviclab-runs` con `ifGenerationMatch=0` via API JSON diretta, poi
+    carica il riassunto della run GitHub.
 
   Non tocca il toolkit. Non inserire credenziali in input/descrizioni: l'auth
   usa WIF con il service account dedicato passato come input.

@@ -1,7 +1,7 @@
 """Test per l'action archive-raw-runs (snapshot, sanificazione, upload, record).
 
-Usa un fake ``gcloud`` che scrive su un GCS locale e rispetta
-``--if-generation-match=0``. Nessun network/credenziale reale.
+Usa un fake ``gcloud`` per il token e un fake GCS REST locale
+(``fake_gcs``) che rispetta ``ifGenerationMatch=0``. Nessun network reale.
 """
 
 from __future__ import annotations
@@ -37,39 +37,21 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _fake_gcloud(tmp_path: Path) -> tuple[Path, Path, Path]:
-    root = tmp_path / "fake-gcs"
-    log = tmp_path / "gcloud.log"
+def _fake_gcloud(tmp_path: Path) -> Path:
     script = tmp_path / "bin" / "gcloud"
     script.parent.mkdir(parents=True)
     script.write_text(
         "#!/usr/bin/env python3\n"
-        "import json, os, shutil, sys\n"
-        "from pathlib import Path\n"
-        "args = sys.argv[1:]\n"
-        "with open(os.environ['FAKE_GCLOUD_LOG'], 'a', encoding='utf-8') as fh:\n"
-        "    fh.write(json.dumps(args) + '\\n')\n"
-        "assert args[:2] == ['storage', 'cp'], args\n"
-        "precondition = False\n"
-        "rest = []\n"
-        "for arg in args[2:]:\n"
-        "    if arg == '--if-generation-match=0':\n"
-        "        precondition = True\n"
-        "    else:\n"
-        "        rest.append(arg)\n"
-        "src, dest = rest\n"
-        "assert dest.startswith('gs://'), dest\n"
-        "bucket, _, key = dest[5:].partition('/')\n"
-        "target = Path(os.environ['FAKE_GCS_ROOT']) / bucket / key\n"
-        "if precondition and target.exists():\n"
-        "    print('Precondition Failed: object exists', file=sys.stderr)\n"
-        "    sys.exit(1)\n"
-        "target.parent.mkdir(parents=True, exist_ok=True)\n"
-        "shutil.copyfile(src, target)\n",
+        "import sys\n"
+        "if sys.argv[1:] == ['auth', 'print-access-token']:\n"
+        "    print('fake-token')\n"
+        "    sys.exit(0)\n"
+        "print('unexpected gcloud call', file=sys.stderr)\n"
+        "sys.exit(2)\n",
         encoding="utf-8",
     )
     script.chmod(0o755)
-    return script, root, log
+    return script
 
 
 def _write_json(path: Path, payload: Any) -> None:
@@ -296,8 +278,7 @@ def _archive_cli(
     snapshot_dir: Path,
     manifest_path: Path,
     workspace: Path,
-    gcloud_log: Path,
-    gcs_root: Path,
+    api_base: str,
     gcloud_path: Path,
     verify_outcome: str = "success",
     sync_outcome: str = "success",
@@ -307,8 +288,6 @@ def _archive_cli(
     env = os.environ.copy()
     env.update(
         {
-            "FAKE_GCLOUD_LOG": str(gcloud_log),
-            "FAKE_GCS_ROOT": str(gcs_root),
             "GITHUB_REPOSITORY": "dataciviclab/open-conto-annuale",
             "GITHUB_WORKFLOW": "pipeline",
             "GITHUB_JOB": "pipeline",
@@ -342,6 +321,8 @@ def _archive_cli(
             str(workspace),
             "--gcloud",
             str(gcloud_path),
+            "--gcs-api-base",
+            api_base,
             "--run-id",
             RUN_ID,
             "--run-attempt",
@@ -367,14 +348,8 @@ def _snapshot(out_dir: Path, snapshot_dir: Path) -> None:
     archive.snapshot_inputs(out_dir, snapshot_dir)
 
 
-def _gcloud_calls(log: Path) -> list[list[str]]:
-    if not log.is_file():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-
-
 @pytest.mark.contract
-def test_snapshot_archive_success_sanifica_e_lega_raw_clean_mart(tmp_path: Path) -> None:
+def test_snapshot_archive_success_sanifica_e_lega_raw_clean_mart(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -383,7 +358,8 @@ def test_snapshot_archive_success_sanifica_e_lega_raw_clean_mart(tmp_path: Path)
     _snapshot(out_dir, snapshot_dir)
     _create_run_artifacts(out_dir, workspace=str(workspace))
     _write_json(manifest_path, _manifest())
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
 
     result = _archive_cli(
         tmp_path,
@@ -391,8 +367,7 @@ def test_snapshot_archive_success_sanifica_e_lega_raw_clean_mart(tmp_path: Path)
         snapshot_dir=snapshot_dir,
         manifest_path=manifest_path,
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -468,17 +443,18 @@ def test_snapshot_archive_success_sanifica_e_lega_raw_clean_mart(tmp_path: Path)
     )
     assert summary["runs"][0]["sha256"] == _sha(record_path.read_bytes())
 
-    calls = _gcloud_calls(gcloud_log)
-    run_calls = [call for call in calls if "dataciviclab-runs/" in " ".join(call)]
+    calls = fake_gcs.calls
+    run_calls = [call for call in calls if call["bucket"] == "dataciviclab-runs"]
     assert len(run_calls) == 2  # record + summary
-    assert all("--if-generation-match=0" in call for call in run_calls)
-    raw_calls = [call for call in calls if "dataciviclab-raw/" in " ".join(call)]
+    assert all(call["precondition"] is True for call in run_calls)
+    assert all(call["auth"] == "Bearer fake-token" for call in calls)
+    raw_calls = [call for call in calls if call["bucket"] == "dataciviclab-raw"]
     assert len(raw_calls) == 2
-    assert all("--if-generation-match=0" not in call for call in raw_calls)
+    assert all(call["precondition"] is False for call in raw_calls)
 
 
 @pytest.mark.contract
-def test_verify_fallito_str_mette_sync_blocked_verify_senza_manifest(tmp_path: Path) -> None:
+def test_verify_fallito_str_mette_sync_blocked_verify_senza_manifest(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -491,7 +467,8 @@ def test_verify_fallito_str_mette_sync_blocked_verify_senza_manifest(tmp_path: P
         with_clean_mart=False,
     )
     manifest_path = tmp_path / "publication.json"  # assente: sync non eseguito
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
 
     result = _archive_cli(
         tmp_path,
@@ -499,8 +476,7 @@ def test_verify_fallito_str_mette_sync_blocked_verify_senza_manifest(tmp_path: P
         snapshot_dir=snapshot_dir,
         manifest_path=manifest_path,
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
         verify_outcome="failure",
         sync_outcome="skipped",
@@ -537,7 +513,7 @@ def test_verify_fallito_str_mette_sync_blocked_verify_senza_manifest(tmp_path: P
 
 
 @pytest.mark.contract
-def test_snapshot_filtra_artefatti_vecchi_su_workspace_sporco(tmp_path: Path) -> None:
+def test_snapshot_filtra_artefatti_vecchi_su_workspace_sporco(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -562,7 +538,8 @@ def test_snapshot_filtra_artefatti_vecchi_su_workspace_sporco(tmp_path: Path) ->
         other_old_meta,
     )
     _write_json(tmp_path / "publication.json", _manifest())
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
 
     result = _archive_cli(
         tmp_path,
@@ -570,8 +547,7 @@ def test_snapshot_filtra_artefatti_vecchi_su_workspace_sporco(tmp_path: Path) ->
         snapshot_dir=snapshot_dir,
         manifest_path=tmp_path / "publication.json",
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -592,7 +568,7 @@ def test_snapshot_filtra_artefatti_vecchi_su_workspace_sporco(tmp_path: Path) ->
 
 
 @pytest.mark.contract
-def test_precondition_su_runs_impedisce_overwrite_e_registra_errore(tmp_path: Path) -> None:
+def test_precondition_su_runs_impedisce_overwrite_e_registra_errore(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -600,7 +576,8 @@ def test_precondition_su_runs_impedisce_overwrite_e_registra_errore(tmp_path: Pa
     _snapshot(out_dir, snapshot_dir)
     _create_run_artifacts(out_dir, workspace=str(workspace))
     _write_json(tmp_path / "publication.json", _manifest())
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
     existing = (
         gcs_root
         / "dataciviclab-runs"
@@ -618,8 +595,7 @@ def test_precondition_su_runs_impedisce_overwrite_e_registra_errore(tmp_path: Pa
         snapshot_dir=snapshot_dir,
         manifest_path=tmp_path / "publication.json",
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
     )
     assert result.returncode == 1
@@ -634,13 +610,14 @@ def test_precondition_su_runs_impedisce_overwrite_e_registra_errore(tmp_path: Pa
 
 
 @pytest.mark.contract
-def test_snapshot_mancante_fallisce_chiuso_senza_upload(tmp_path: Path) -> None:
+def test_snapshot_mancante_fallisce_chiuso_senza_upload(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
     _create_run_artifacts(out_dir, workspace=str(workspace))
     _write_json(tmp_path / "publication.json", _manifest())
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
 
     result = _archive_cli(
         tmp_path,
@@ -648,13 +625,12 @@ def test_snapshot_mancante_fallisce_chiuso_senza_upload(tmp_path: Path) -> None:
         snapshot_dir=tmp_path / "snapshot-missing",
         manifest_path=tmp_path / "publication.json",
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
     )
     assert result.returncode == 1
     assert "snapshot" in (result.stdout + result.stderr)
-    assert _gcloud_calls(gcloud_log) == []
+    assert fake_gcs.calls == []
     assert not gcs_root.exists()
 
 
@@ -684,13 +660,14 @@ def test_sanitizer_redige_segreti_url_path_e_key() -> None:
 
 
 @pytest.mark.contract
-def test_nessun_nuovo_artefatto_registra_comunque_il_riassunto(tmp_path: Path) -> None:
+def test_nessun_nuovo_artefatto_registra_comunque_il_riassunto(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
     snapshot_dir = tmp_path / "snapshot"
     _snapshot(out_dir, snapshot_dir)
-    gcloud_path, gcs_root, gcloud_log = _fake_gcloud(tmp_path)
+    gcloud_path = _fake_gcloud(tmp_path)
+    gcs_root = fake_gcs.root
 
     result = _archive_cli(
         tmp_path,
@@ -698,8 +675,7 @@ def test_nessun_nuovo_artefatto_registra_comunque_il_riassunto(tmp_path: Path) -
         snapshot_dir=snapshot_dir,
         manifest_path=tmp_path / "publication.json",
         workspace=workspace,
-        gcloud_log=gcloud_log,
-        gcs_root=gcs_root,
+        api_base=fake_gcs.api_base,
         gcloud_path=gcloud_path,
         run_outcome="failure",
         verify_outcome="skipped",

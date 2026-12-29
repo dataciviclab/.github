@@ -26,10 +26,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+DEFAULT_GCS_API_BASE = "https://storage.googleapis.com"
 
 ARCHIVE_SCHEMA_VERSION = 1
 SANITIZER_VERSION = 1
@@ -276,6 +280,36 @@ def snapshot_inputs(out_dir: Path, snapshot_dir: Path) -> Path:
 # Upload GCS
 # ---------------------------------------------------------------------------
 
+_ACCESS_TOKEN: str | None = None
+
+
+def _access_token(gcloud: str) -> str:
+    """Legge un access token dall'ADC preparato da google-github-actions/auth.
+
+    Non usiamo ``gcloud storage cp``: sul bucket runs (solo objectCreator)
+    richiederebbe anche storage.objects.get/list/buckets.get. L'upload JSON
+    diretto usa solo storage.objects.create + precondition ifGenerationMatch=0.
+    """
+    global _ACCESS_TOKEN
+    if _ACCESS_TOKEN:
+        return _ACCESS_TOKEN
+    try:
+        result = subprocess.run(
+            [gcloud, "auth", "print-access-token"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as exc:
+        raise UploadError(f"gcloud non trovato: {gcloud}") from exc
+    except subprocess.CalledProcessError as exc:
+        raise UploadError(f"gcloud auth print-access-token fallito (exit {exc.returncode})") from exc
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if not lines:
+        raise UploadError("gcloud auth print-access-token non ha restituito un token")
+    _ACCESS_TOKEN = lines[-1]
+    return _ACCESS_TOKEN
+
 
 def _upload_gcloud(
     gcloud: str,
@@ -284,17 +318,48 @@ def _upload_gcloud(
     dest_path: str,
     *,
     precondition: bool,
+    api_base: str = DEFAULT_GCS_API_BASE,
 ) -> None:
-    command = [gcloud, "storage", "cp"]
-    if precondition:
-        command.append("--if-generation-match=0")
-    command.extend([str(src), f"gs://{bucket}/{dest_path}"])
+    token = _access_token(gcloud)
+    query = urllib.parse.urlencode(
+        {
+            "uploadType": "media",
+            "name": dest_path,
+            **({"ifGenerationMatch": "0"} if precondition else {}),
+        }
+    )
+    url = f"{api_base.rstrip('/')}/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}/o?{query}"
+    request = urllib.request.Request(
+        url,
+        data=src.read_bytes(),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
     try:
-        subprocess.run(command, check=True)
-    except FileNotFoundError as exc:
-        raise UploadError(f"gcloud non trovato: {gcloud}") from exc
-    except subprocess.CalledProcessError as exc:
-        raise UploadError(f"gcloud storage cp fallito (exit {exc.returncode}): {dest_path}") from exc
+        with urllib.request.urlopen(request, timeout=60) as response:
+            if response.status not in (200, 201):
+                raise UploadError(
+                    f"upload GCS fallito (HTTP {response.status}) per {dest_path}"
+                )
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            payload = json.loads(exc.read().decode("utf-8", "replace"))
+            if isinstance(payload, dict):
+                error = payload.get("error")
+                if isinstance(error, dict):
+                    detail = str(error.get("message") or "")
+        except (ValueError, OSError):
+            detail = ""
+        suffix = f": {detail[:240]}" if detail else ""
+        raise UploadError(
+            f"upload GCS fallito (HTTP {exc.code}) per gs://{bucket}/{dest_path}{suffix}"
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise UploadError(f"upload GCS fallito (rete) per {dest_path}: {exc.reason}") from exc
 
 
 def _materialize(payload: dict[str, Any], original: Path, tmp_dir: Path, name: str) -> Path:
@@ -566,6 +631,7 @@ def archive_outputs(
     run_id: str,
     run_attempt: str,
     outcomes: dict[str, str],
+    gcs_api_base: str = DEFAULT_GCS_API_BASE,
 ) -> int:
     prefix = prefix.strip("/")
     try:
@@ -639,7 +705,14 @@ def archive_outputs(
                 uploaded_meta = False
                 error_meta: str | None = None
                 try:
-                    _upload_gcloud(gcloud, meta_src, raw_bucket, dest_meta, precondition=False)
+                    _upload_gcloud(
+                        gcloud,
+                        meta_src,
+                        raw_bucket,
+                        dest_meta,
+                        precondition=False,
+                        api_base=gcs_api_base,
+                    )
                     uploaded_meta = True
                 except UploadError as exc:
                     error_meta = str(exc)
@@ -670,6 +743,7 @@ def archive_outputs(
                                     raw_bucket,
                                     profile_object_path,
                                     precondition=False,
+                                    api_base=gcs_api_base,
                                 )
                                 profile_uploaded = True
                             except UploadError as exc:
@@ -851,6 +925,7 @@ def archive_outputs(
                     runs_bucket,
                     dest_path,
                     precondition=True,
+                    api_base=gcs_api_base,
                 )
                 uploaded = True
             except UploadError as exc:
@@ -908,6 +983,7 @@ def archive_outputs(
                 runs_bucket,
                 summary_dest,
                 precondition=True,
+                api_base=gcs_api_base,
             )
             summary_uploaded = True
             print(f"✅ Workflow summary archiviato: gs://{runs_bucket}/{summary_dest}")
@@ -945,6 +1021,10 @@ def main(argv: list[str] | None = None) -> int:
     archive_parser.add_argument("--runs-bucket", default="dataciviclab-runs")
     archive_parser.add_argument("--workspace", default=os.environ.get("GITHUB_WORKSPACE", "."))
     archive_parser.add_argument("--gcloud", default="gcloud")
+    archive_parser.add_argument(
+        "--gcs-api-base",
+        default=os.environ.get("DCL_GCS_API_BASE", DEFAULT_GCS_API_BASE),
+    )
     archive_parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", ""))
     archive_parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", ""))
     archive_parser.add_argument("--run-outcome", default="")
@@ -977,6 +1057,7 @@ def main(argv: list[str] | None = None) -> int:
         run_id=args.run_id,
         run_attempt=args.run_attempt,
         outcomes=outcomes,
+        gcs_api_base=args.gcs_api_base,
     )
 
 

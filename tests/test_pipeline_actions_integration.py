@@ -28,7 +28,7 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def _fake_bins(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+def _fake_bins(tmp_path: Path) -> tuple[Path, Path, Path]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gsutil = bin_dir / "gsutil"
@@ -43,35 +43,31 @@ def _fake_bins(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     gcloud = bin_dir / "gcloud"
     gcloud.write_text(
         "#!/usr/bin/env python3\n"
-        "import os, shutil, sys\n"
-        "from pathlib import Path\n"
-        "args = sys.argv[1:]\n"
-        "rest = [a for a in args[2:] if a != '--if-generation-match=0']\n"
-        "src, dest = rest\n"
-        "bucket, _, key = dest[5:].partition('/')\n"
-        "target = Path(os.environ['FAKE_GCS_ROOT']) / bucket / key\n"
-        "target.parent.mkdir(parents=True, exist_ok=True)\n"
-        "shutil.copyfile(src, target)\n",
+        "import sys\n"
+        "if sys.argv[1:] == ['auth', 'print-access-token']:\n"
+        "    print('fake-token')\n"
+        "    sys.exit(0)\n"
+        "sys.exit(2)\n",
         encoding="utf-8",
     )
     gcloud.chmod(0o755)
-    return gsutil, gcloud, tmp_path / "gsutil.log", tmp_path / "gcs"
+    return gsutil, gcloud, tmp_path / "gsutil.log"
 
 
 @pytest.mark.contract
-def test_pipeline_actions_end_to_end_locale(tmp_path: Path) -> None:
+def test_pipeline_actions_end_to_end_locale(tmp_path: Path, fake_gcs) -> None:
     out_dir = tmp_path / "out" / "data"
     workspace = tmp_path / "repo"
     workspace.mkdir()
     snapshot_dir = tmp_path / "snapshot"
     manifest_path = tmp_path / "publication.json"
-    gsutil, gcloud, gsutil_log, gcs_root = _fake_bins(tmp_path)
+    gsutil, gcloud, gsutil_log = _fake_bins(tmp_path)
+    gcs_root = fake_gcs.root
 
     env = os.environ.copy()
     env.update(
         {
             "FAKE_GSUTIL_LOG": str(gsutil_log),
-            "FAKE_GCS_ROOT": str(gcs_root),
             "GITHUB_REPOSITORY": "dataciviclab/demo",
             "GITHUB_EVENT_NAME": "push",
             "GITHUB_REF": "refs/heads/main",
@@ -195,6 +191,8 @@ def test_pipeline_actions_end_to_end_locale(tmp_path: Path) -> None:
             str(workspace),
             "--gcloud",
             str(gcloud),
+            "--gcs-api-base",
+            fake_gcs.api_base,
             "--run-id",
             "999",
             "--run-attempt",
