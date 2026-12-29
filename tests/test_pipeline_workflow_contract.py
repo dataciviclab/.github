@@ -24,14 +24,14 @@ def test_registry_update_dipende_da_sync_gcs_riuscito() -> None:
     assert "steps.sync-gcs.outcome == 'success'" in block
 
 
-def test_archive_raw_runs_default_spento() -> None:
+def test_archive_raw_runs_default_attivo() -> None:
     text = _WORKFLOW.read_text(encoding="utf-8")
     match = re.search(
         r"(?ms)^      archive-raw-runs:\n(.*?)(?=^      \S)",
         text,
     )
     assert match
-    assert 'default: "false"' in match.group(1)
+    assert 'default: "true"' in match.group(1)
 
 
 def test_snapshot_pre_run_non_blocca_la_pipeline() -> None:

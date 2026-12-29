@@ -147,11 +147,12 @@ on:
         type: string
       archive-raw-runs:
         description: >-
-          Se "true", archivia su GCS i JSON RAW latest e i run record
+          Se "true" (default), archivia su GCS i JSON RAW latest e i run record
           arricchiti dopo il sync (bucket dataciviclab-raw / dataciviclab-runs).
-          Default "false" per rollout graduale; richiede WIF configurato e il
-          service account dcl-archive-publisher con permessi sui due bucket.
-        default: "false"
+          Passare "false" per disattivare in un singolo repo; richiede WIF
+          configurato e il service account dcl-archive-publisher con permessi
+          sui due bucket.
+        default: "true"
         type: string
     secrets:
       GCP_SA_KEY:
