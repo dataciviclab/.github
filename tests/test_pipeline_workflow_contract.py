@@ -40,3 +40,6 @@ def test_snapshot_pre_run_non_blocca_la_pipeline() -> None:
     assert "continue-on-error: true" in snapshot
     archive = _step_block("Archive raw metadata and run records")
     assert "steps.archive-snapshot.outcome == 'success'" in archive
+    warning = _step_block("Warn archive snapshot failed")
+    assert "steps.archive-snapshot.outcome == 'failure'" in warning
+    assert "::warning::" in warning

@@ -52,7 +52,8 @@ _SENSITIVE_PARAM_RE = re.compile(
     r"^x-amz-signature$|^x-amz-credential$|^x-amz-security-token$)"
 )
 _SENSITIVE_PARAM_NAMES = (
-    r"(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"
+    r"(?:access_token|client_secret|refresh_token|id_token|"
+    r"token|secret|password|passwd|api[_-]?key|access[_-]?key|"
     r"credential|signature|sig|expires|auth|authorization|key|"
     r"x-goog-signature|x-goog-credential|x-amz-signature|"
     r"x-amz-credential|x-amz-security-token)"
@@ -63,20 +64,17 @@ _ENCODED_QUERY_PAIR_RE = re.compile(
     r"(?i)(%3F|%26)([A-Za-z0-9_.%-]+?)(%3D)((?:(?!%26|%3F)[^\s\"'<>])*)"
 )
 _FREETEXT_SECRET_RE = re.compile(
-    rf"(?i)(?<![A-Za-z0-9_\-])({_SENSITIVE_PARAM_NAMES})=([^\s\"'<>;,&]+)"
+    rf"(?i)(?<![A-Za-z0-9\-])({_SENSITIVE_PARAM_NAMES})([ \t]*[=:][ \t]*)"
+    r"(?:([\"'])([^\r\n\"']*?)\3|([^\s\"'<>;,&]+))"
 )
 _BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]+")
-_AUTH_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*)(?!\[REDACTED\])[^\s,;]+")
+_AUTH_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*)(?!\s*\[REDACTED\])[^\r\n,;]+")
 _PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
     re.DOTALL,
 )
 _FORBIDDEN_TEXT_RE = re.compile(
-    rf"(?i)((?:x-goog-signature|x-goog-credential|x-amz-signature|"
-    rf"x-amz-credential|x-amz-security-token)(?:=|%3D)(?!REDACTED\b)|"
-    rf"(?:[?&]|%3F|%26){_SENSITIVE_PARAM_NAMES}(?:=|%3D)(?!REDACTED\b)|"
-    rf"(?<![A-Za-z0-9_\-]){_SENSITIVE_PARAM_NAMES}=(?!REDACTED\b)[^\s\"'<>;,&]+|"
-    r"Authorization\s*:\s*(?!\[REDACTED\])\S+|"
+    r"(?i)(Authorization\s*:\s*(?!\[REDACTED\])\S+|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+(?!\[REDACTED\])\S+)"
 )
 _SAFE_COMPONENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -155,6 +153,31 @@ def _is_sensitive_param(name: str) -> bool:
     return bool(_SENSITIVE_PARAM_RE.search(decoded))
 
 
+def _is_sanitized_value(value: str) -> bool:
+    return value in ("REDACTED", "[REDACTED]")
+
+
+def _sanitize_embedded_value(raw_value: str, workspace: str, depth: int) -> tuple[str, bool]:
+    """Sanifica un valore che puo' essere un URL/query codificato piu' volte."""
+    if depth <= 0 or not raw_value:
+        return raw_value, False
+    decoded = raw_value
+    had_encoding = "%" in raw_value
+    for _ in range(4):
+        if "%" not in decoded:
+            break
+        candidate = urllib.parse.unquote(decoded)
+        if candidate == decoded:
+            break
+        decoded = candidate
+    sanitized, changed = _sanitize_string_core(decoded, workspace, depth - 1)
+    if not changed:
+        return raw_value, False
+    if had_encoding:
+        return urllib.parse.quote(sanitized, safe=""), True
+    return sanitized, True
+
+
 def _sanitize_url(url: str, workspace: str, depth: int) -> tuple[str, bool]:
     try:
         parts = urllib.parse.urlsplit(url)
@@ -173,12 +196,11 @@ def _sanitize_url(url: str, workspace: str, depth: int) -> tuple[str, bool]:
         for key, value in pairs:
             if _is_sensitive_param(key):
                 sanitized_pairs.append((key, "REDACTED"))
-                if value != "REDACTED":
+                if not _is_sanitized_value(value):
                     query_changed = True
                 continue
             if depth > 0 and value and any(ch in value for ch in ("://", "?", "=", "%")):
-                # Es. URL firmato codificato dentro un altro URL (?continue=https%3A...)
-                inner_value, inner_changed = _sanitize_string_core(value, workspace, depth - 1)
+                inner_value, inner_changed = _sanitize_embedded_value(value, workspace, depth - 1)
                 if inner_changed:
                     sanitized_pairs.append((key, inner_value))
                     query_changed = True
@@ -217,9 +239,16 @@ def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, 
     def _query_repl(match: re.Match[str]) -> str:
         nonlocal changed
         sep, key, value = match.groups()
-        if _is_sensitive_param(key) and value != "REDACTED":
-            changed = True
-            return f"{sep}{key}=REDACTED"
+        if _is_sensitive_param(key):
+            if not _is_sanitized_value(value):
+                changed = True
+                return f"{sep}{key}=REDACTED"
+            return match.group(0)
+        if depth > 0 and value and any(ch in value for ch in ("://", "?", "=", "%")):
+            inner_value, inner_changed = _sanitize_embedded_value(value, workspace, depth - 1)
+            if inner_changed:
+                changed = True
+                return f"{sep}{key}={inner_value}"
         return match.group(0)
 
     result = _QUERY_PAIR_RE.sub(_query_repl, result)
@@ -227,22 +256,14 @@ def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, 
     def _encoded_query_repl(match: re.Match[str]) -> str:
         nonlocal changed
         sep, key, eq, value = match.groups()
-        if _is_sensitive_param(key) and value != "REDACTED":
-            changed = True
-            return f"{sep}{key}{eq}REDACTED"
+        if _is_sensitive_param(key):
+            if not _is_sanitized_value(value):
+                changed = True
+                return f"{sep}{key}{eq}REDACTED"
+            return match.group(0)
         return match.group(0)
 
     result = _ENCODED_QUERY_PAIR_RE.sub(_encoded_query_repl, result)
-
-    def _freetext_repl(match: re.Match[str]) -> str:
-        nonlocal changed
-        key, value = match.groups()
-        if value != "REDACTED":
-            changed = True
-            return f"{key}=REDACTED"
-        return match.group(0)
-
-    result = _FREETEXT_SECRET_RE.sub(_freetext_repl, result)
 
     def _sub(pattern: re.Pattern[str], repl: Any, text: str) -> str:
         nonlocal changed
@@ -252,8 +273,37 @@ def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, 
         return new_text
 
     result = _sub(_PRIVATE_KEY_RE, "[REDACTED_PRIVATE_KEY]", result)
-    result = _sub(_BEARER_RE, r"\1[REDACTED]", result)
     result = _sub(_AUTH_HEADER_RE, r"\1[REDACTED]", result)
+    result = _sub(_BEARER_RE, r"\1[REDACTED]", result)
+
+    def _freetext_repl(match: re.Match[str]) -> str:
+        nonlocal changed
+        key, sep, quote, quoted_value, bare_value = match.groups()
+        value = quoted_value if quote else bare_value
+        if value is None or _is_sanitized_value(value):
+            return match.group(0)
+        changed = True
+        if quote:
+            return f"{key}{sep}{quote}REDACTED{quote}"
+        return f"{key}{sep}REDACTED"
+
+    result = _FREETEXT_SECRET_RE.sub(_freetext_repl, result)
+
+    # Fallback per URL/query codificati piu' volte (es. %253F... o URL relativo).
+    if depth > 0 and "%" in result:
+        decoded = result
+        for _ in range(4):
+            if "%" not in decoded:
+                break
+            candidate = urllib.parse.unquote(decoded)
+            if candidate == decoded:
+                break
+            decoded = candidate
+        if decoded != result:
+            nested, nested_changed = _sanitize_string_core(decoded, workspace, depth - 1)
+            if nested_changed:
+                result = nested
+                changed = True
     return result, changed
 
 
@@ -288,11 +338,32 @@ def sanitize_payload(value: Any, workspace: str) -> tuple[Any, bool]:
     return value, False
 
 
-def _validate_sanitized_text(text: str) -> None:
-    match = _FORBIDDEN_TEXT_RE.search(text)
-    if match:
-        # Non includere il valore trovato nel messaggio: potrebbe essere il segreto.
+def _validate_sanitized_string(value: str) -> None:
+    if _FORBIDDEN_TEXT_RE.search(value):
         raise ArchiveError("payload sanificato contiene ancora un pattern sensibile")
+    # Fail-closed: se il sanitizer cambierebbe ancora qualcosa, la stringa non e' pulita.
+    _, would_change = _sanitize_string_core(value, "", 3)
+    if would_change:
+        raise ArchiveError("payload sanificato contiene ancora un valore sensibile")
+
+
+def _validate_sanitized_payload(value: Any) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str) and _SECRET_KEY_RE.search(key) and item != "[REDACTED]":
+                raise ArchiveError("payload sanificato contiene ancora una chiave sensibile")
+            _validate_sanitized_payload(item)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_sanitized_payload(item)
+        return
+    if isinstance(value, str):
+        _validate_sanitized_string(value)
+
+
+def _validate_sanitized_text(text: str) -> None:
+    _validate_sanitized_string(text)
 
 
 def _prepare_json(path: Path, workspace: str) -> dict[str, Any]:
@@ -306,7 +377,7 @@ def _prepare_json(path: Path, workspace: str) -> dict[str, Any]:
         raise ArchiveError(f"JSON non oggetto: {path}")
     sanitized, changed = sanitize_payload(obj, workspace)
     uploaded_bytes = _dump_json_bytes(sanitized) if changed else original_bytes
-    _validate_sanitized_text(uploaded_bytes.decode("utf-8"))
+    _validate_sanitized_payload(sanitized)
     return {
         "object": sanitized,
         "source_sha256": source_sha,
@@ -1030,7 +1101,7 @@ def archive_outputs(
             try:
                 sanitized_record, _ = sanitize_payload(enriched, workspace)
                 payload_bytes = _dump_json_bytes(sanitized_record)
-                _validate_sanitized_text(payload_bytes.decode("utf-8"))
+                _validate_sanitized_payload(sanitized_record)
             except ArchiveError as exc:
                 global_errors.append({"path": rel, "error": str(exc)})
                 run_results.append(
@@ -1105,7 +1176,7 @@ def archive_outputs(
         try:
             sanitized_summary, _ = sanitize_payload(summary, workspace)
             summary_bytes = _dump_json_bytes(sanitized_summary)
-            _validate_sanitized_text(summary_bytes.decode("utf-8"))
+            _validate_sanitized_payload(sanitized_summary)
         except ArchiveError as exc:
             print(f"::error::riassunto non sanificabile: {exc}")
             return 1

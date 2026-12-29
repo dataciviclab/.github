@@ -376,6 +376,11 @@ jobs:
           mode: snapshot
           snapshot-dir: ${{ runner.temp }}/dcl-archive
 
+      - name: Warn archive snapshot failed
+        if: ${{ steps.archive-snapshot.outcome == 'failure' }}
+        run: |
+          echo "::warning::snapshot archivio pre-run fallito: archivio RAW/runs saltato per questa run"
+
       # ── Run datasets ────────────────────────────────────────────────
       - name: Run datasets
         id: run
