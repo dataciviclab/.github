@@ -145,6 +145,14 @@ on:
         description: "Prefisso della chiave di cache (obbligatorio se cache-paths è impostato)"
         default: ""
         type: string
+      archive-raw-runs:
+        description: >-
+          Se "true", archivia su GCS i JSON RAW latest e i run record
+          arricchiti dopo il sync (bucket dataciviclab-raw / dataciviclab-runs).
+          Default "false" per rollout graduale; richiede WIF configurato e il
+          service account dcl-archive-publisher con permessi sui due bucket.
+        default: "false"
+        type: string
     secrets:
       GCP_SA_KEY:
         required: false
@@ -351,6 +359,18 @@ jobs:
             echo "🔧 Full mode: $RUN_COMMAND"
           fi
 
+      # ── Snapshot archive (pre-run) ──────────────────────────────────
+      # Deve girare PRIMA del run: registra i run record e gli hash dei JSON
+      # raw gia' presenti in out/data, cosi' a fine run (anche su runner
+      # persistenti/clean:false) si archiviano solo gli artefatti di questa
+      # esecuzione. E' l'unico passo dell'archivio che sta prima del run.
+      - name: Snapshot archive inputs (pre-run)
+        if: ${{ inputs.archive-raw-runs == 'true' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && steps.run-cmd.outcome == 'success' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        uses: dataciviclab/.github/actions/archive-raw-runs@main
+        with:
+          mode: snapshot
+          snapshot-dir: ${{ runner.temp }}/dcl-archive
+
       # ── Run datasets ────────────────────────────────────────────────
       - name: Run datasets
         id: run
@@ -441,80 +461,25 @@ jobs:
           echo "value=$prefix" >> "$GITHUB_OUTPUT"
           echo "📁 prefisso GCS: ${prefix:-<radice>}"
 
-      # Sync flat: rsync intera dir out/ al prefisso.
-      # Ogni layer si sincronizza solo se la sua dir esiste: un run mart-only
-      # (compose, o dataset senza clean) non crea `out/data/clean/`, e
-      # `gsutil rsync` su una dir inesistente esce 1 ("does not name a
-      # directory"). Visto su eurostat 2026-12-01 (compose regionale).
-      - name: Sync to GCS (flat)
-        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'flat' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
-        env:
-          PREFIX: ${{ steps.gcs-prefix.outputs.value }}
-        run: |
-          seg="${PREFIX:+$PREFIX/}"
-          synced=0
-          for layer in mart clean; do
-            dir="out/data/$layer/"
-            # Guardia sul contenuto, non sulla dir: una `out/data/mart/` creata
-            # ma vuota (o con soli metadata) passerebbe come «synced» senza
-            # pubblicare un parquet. `find` su dir assente non trova nulla, quindi
-            # lo stesso test copre anche il caso eurostat (dir mai creata).
-            if ! find "$dir" -name '*.parquet' -print -quit 2>/dev/null | grep -q .; then
-              echo "::notice::$layer: nessun parquet in out/ (run senza quel layer) — skip"
-              continue
-            fi
-            gsutil -m rsync -r "$dir" "gs://dataciviclab-$layer/${seg}"
-            synced=$((synced + 1))
-            echo "✅ Synced $layer → gs://dataciviclab-$layer/${seg}"
-          done
-          # Nessun layer = il run non ha prodotto nulla: meglio rosso di un
-          # «success» che non ha pubblicato niente.
-          if [ "$synced" -eq 0 ]; then
-            echo "::error::nessun parquet da sincronizzare in out/data/ (né mart né clean)"
-            exit 1
-          fi
-
-      # Sync per-dataset: per slug, tutti gli anni + file a livello dataset
-      # (tabelle multi-anno: mart.tables[].years produce <slug>/<tabella>.parquet,
-      # non una cartella anno).
-      - name: Sync to GCS (per-dataset)
-        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && inputs.sync-pattern == 'per-dataset' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
-        env:
-          PREFIX: ${{ steps.gcs-prefix.outputs.value }}
-        run: |
-          seg="${PREFIX:+$PREFIX/}"
-          for slug_dir in out/data/clean/*/; do
-            [ -d "$slug_dir" ] || continue
-            slug=$(basename "$slug_dir")
-            for year_dir in "$slug_dir"*/; do
-              [ -d "$year_dir" ] || continue
-              year=$(basename "$year_dir")
-              gsutil -m rsync -r "$year_dir" "gs://dataciviclab-clean/${seg}$slug/$year/"
-            done
-            echo "✅ $slug clean synced"
-          done
-          for slug_dir in out/data/mart/*/; do
-            [ -d "$slug_dir" ] || continue
-            slug=$(basename "$slug_dir")
-            for year_dir in "$slug_dir"*/; do
-              [ -d "$year_dir" ] || continue
-              year=$(basename "$year_dir")
-              gsutil -m rsync -r "$year_dir" "gs://dataciviclab-mart/${seg}$slug/$year/"
-            done
-            if compgen -G "$slug_dir*.parquet" > /dev/null; then
-              gsutil -m cp "$slug_dir"*.parquet "gs://dataciviclab-mart/${seg}$slug/"
-            fi
-            echo "✅ $slug mart synced"
-          done
-          # Stessa regola del sync flat, sul contenuto: se in out/data/ non c'è
-          # nemmeno un parquet il run non ha prodotto nulla ed è rosso.
-          if ! find out/data -name '*.parquet' -print -quit 2>/dev/null | grep -q .; then
-            echo "::error::nessun parquet da sincronizzare in out/data/ (né mart né clean)"
-            exit 1
-          fi
+      # ── Sync GCS + manifest di pubblicazione ────────────────────────
+      # Stessi bucket/comandi/condizioni degli step storici (flat: rsync
+      # dell'intera dir; per-dataset: per slug/year + parquet multi-anno),
+      # ma dentro l'action condivisa sync-gcs, che scrive anche il manifest
+      # usato da archive-raw-runs. Un layer senza parquet viene saltato; se
+      # nessun layer viene sincronizzato lo step fallisce.
+      - name: Sync to GCS
+        id: sync-gcs
+        if: ${{ !cancelled() && steps.run-cmd.outcome == 'success' && steps.verify.outcome != 'failure' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' && (inputs.sync-pattern == 'flat' || inputs.sync-pattern == 'per-dataset') && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        uses: dataciviclab/.github/actions/sync-gcs@main
+        with:
+          prefix: ${{ steps.gcs-prefix.outputs.value }}
+          pattern: ${{ inputs.sync-pattern }}
+          out-dir: out/data
+          manifest-path: ${{ runner.temp }}/dcl-publication.json
 
       # ── Registry → draft PR ──────────────────────────────────────────
       - name: Registry update PR
+        id: registry
         # Il registry si aggiorna solo se il run è andato a buon fine: con un
         # run fallito l'`out/` è parziale e `partitions` sarebbe una fotografia
         # incompleta. `verify` da sola non basta: quando il run fallisce è
@@ -525,3 +490,23 @@ jobs:
           prefix: ${{ steps.gcs-prefix.outputs.value }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── Archivio RAW + run record ───────────────────────────────────
+      # Gira anche se run/verify/sync/registry sono falliti (!cancelled()):
+      # il manifest di sync-gcs (se presente) dice cosa e' stato pubblicato;
+      # in mancanza (es. verify fallito) il record registra comunque l'esito.
+      # Flag archive-raw-runs default "false" per rollout graduale.
+      - name: Archive raw metadata and run records
+        if: ${{ !cancelled() && inputs.archive-raw-runs == 'true' && steps.run-cmd.outcome == 'success' && steps.gcs-prefix.outcome != 'failure' && env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && (inputs.detect-paths == '' || github.event_name != 'pull_request' || steps.detect.outputs.found == 'true') }}
+        uses: dataciviclab/.github/actions/archive-raw-runs@main
+        with:
+          mode: archive
+          prefix: ${{ steps.gcs-prefix.outputs.value }}
+          snapshot-dir: ${{ runner.temp }}/dcl-archive
+          manifest-path: ${{ runner.temp }}/dcl-publication.json
+          workload-identity-provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          run-outcome: ${{ steps.run.outcome }}
+          verify-outcome: ${{ steps.verify.outcome }}
+          sync-outcome: ${{ steps.sync-gcs.outcome }}
+          registry-outcome: ${{ steps.registry.outcome }}
+          run-cmd-outcome: ${{ steps.run-cmd.outcome }}

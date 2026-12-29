@@ -1,0 +1,129 @@
+name: 'Archive RAW e run record (org-level)'
+description: |
+  Archivia su GCS gli artefatti locali che il workflow pipeline gia' produce:
+
+  - modalita' `snapshot` (prima del run): registra i run record e gli hash dei
+    JSON RAW gia' presenti in `out/data`, per distinguere a fine run solo gli
+    artefatti prodotti da questa esecuzione (anche su runner persistenti);
+  - modalita' `archive` (dopo sync/registry): consuma il manifest di
+    `sync-gcs`, carica i JSON RAW latest su `dataciviclab-raw` e i run record
+    arricchiti (hash raw, esito pubblicazione, contesto GitHub) su
+    `dataciviclab-runs` con `--if-generation-match=0`, poi carica il riassunto
+    della run GitHub.
+
+  Non tocca il toolkit. Non inserire credenziali in input/descrizioni: l'auth
+  usa WIF con il service account dedicato passato come input.
+
+inputs:
+  mode:
+    description: "snapshot | archive"
+    required: true
+  out-dir:
+    description: "Directory output locale"
+    required: false
+    default: "out/data"
+  snapshot-dir:
+    description: "Directory dello snapshot pre-run"
+    required: true
+  manifest-path:
+    description: "Manifest di pubblicazione prodotto da sync-gcs"
+    required: false
+    default: ""
+  prefix:
+    description: "Prefisso GCS risolto (puo' essere vuoto)"
+    required: false
+    default: ""
+  raw-bucket:
+    description: "Bucket RAW privato"
+    required: false
+    default: "dataciviclab-raw"
+  runs-bucket:
+    description: "Bucket RUNS privato append-only"
+    required: false
+    default: "dataciviclab-runs"
+  workload-identity-provider:
+    description: "Provider WIF GitHub (secret del repo chiamante)"
+    required: false
+    default: ""
+  service-account:
+    description: "Service account dedicato con permessi solo su raw/runs"
+    required: false
+    default: "dcl-archive-publisher@dataciviclab.iam.gserviceaccount.com"
+  run-outcome:
+    description: "Outcome step Run datasets"
+    required: false
+    default: ""
+  verify-outcome:
+    description: "Outcome step Verify"
+    required: false
+    default: ""
+  sync-outcome:
+    description: "Outcome step sync-gcs"
+    required: false
+    default: ""
+  registry-outcome:
+    description: "Outcome step Registry"
+    required: false
+    default: ""
+  run-cmd-outcome:
+    description: "Outcome step Resolve run command"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Snapshot archive inputs (pre-run)
+      if: ${{ inputs.mode == 'snapshot' }}
+      shell: bash
+      env:
+        ARCHIVE_OUT_DIR: ${{ inputs.out-dir }}
+        ARCHIVE_SNAPSHOT_DIR: ${{ inputs.snapshot-dir }}
+      run: |
+        set -euo pipefail
+        python3 "${{ github.action_path }}/archive_raw_runs.py" snapshot \
+          --out-dir "$ARCHIVE_OUT_DIR" \
+          --snapshot-dir "$ARCHIVE_SNAPSHOT_DIR"
+
+    - name: Set up gcloud (archive)
+      if: ${{ inputs.mode == 'archive' }}
+      uses: google-github-actions/setup-gcloud@v3
+
+    - name: GCP Auth (archive publisher)
+      if: ${{ inputs.mode == 'archive' && inputs.workload-identity-provider != '' }}
+      uses: google-github-actions/auth@v3
+      with:
+        workload_identity_provider: ${{ inputs.workload-identity-provider }}
+        service_account: ${{ inputs.service-account }}
+
+    - name: Archive raw metadata and run records
+      if: ${{ inputs.mode == 'archive' }}
+      shell: bash
+      env:
+        ARCHIVE_OUT_DIR: ${{ inputs.out-dir }}
+        ARCHIVE_SNAPSHOT_DIR: ${{ inputs.snapshot-dir }}
+        ARCHIVE_MANIFEST_PATH: ${{ inputs.manifest-path }}
+        ARCHIVE_PREFIX: ${{ inputs.prefix }}
+        ARCHIVE_RAW_BUCKET: ${{ inputs.raw-bucket }}
+        ARCHIVE_RUNS_BUCKET: ${{ inputs.runs-bucket }}
+        ARCHIVE_WORKSPACE: ${{ github.workspace }}
+        ARCHIVE_RUN_OUTCOME: ${{ inputs.run-outcome }}
+        ARCHIVE_VERIFY_OUTCOME: ${{ inputs.verify-outcome }}
+        ARCHIVE_SYNC_OUTCOME: ${{ inputs.sync-outcome }}
+        ARCHIVE_REGISTRY_OUTCOME: ${{ inputs.registry-outcome }}
+        ARCHIVE_RUN_CMD_OUTCOME: ${{ inputs.run-cmd-outcome }}
+      run: |
+        set -euo pipefail
+        python3 "${{ github.action_path }}/archive_raw_runs.py" archive \
+          --out-dir "$ARCHIVE_OUT_DIR" \
+          --snapshot-dir "$ARCHIVE_SNAPSHOT_DIR" \
+          --manifest-path "$ARCHIVE_MANIFEST_PATH" \
+          --prefix "$ARCHIVE_PREFIX" \
+          --raw-bucket "$ARCHIVE_RAW_BUCKET" \
+          --runs-bucket "$ARCHIVE_RUNS_BUCKET" \
+          --workspace "$ARCHIVE_WORKSPACE" \
+          --run-outcome "$ARCHIVE_RUN_OUTCOME" \
+          --verify-outcome "$ARCHIVE_VERIFY_OUTCOME" \
+          --sync-outcome "$ARCHIVE_SYNC_OUTCOME" \
+          --registry-outcome "$ARCHIVE_REGISTRY_OUTCOME" \
+          --run-cmd-outcome "$ARCHIVE_RUN_CMD_OUTCOME"

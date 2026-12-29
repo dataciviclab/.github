@@ -1,0 +1,404 @@
+"""Test di regressione/contratto per l'action sync-gcs.
+
+Nessun network: gsutil e' un fake che registra gli argv e puo' fallire su
+match. Verifica comandi/bucket/percorsi equivalenti agli step storici e il
+manifest di pubblicazione consumato da archive-raw-runs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "actions" / "sync-gcs" / "sync_gcs.py"
+_spec = importlib.util.spec_from_file_location("sync_gcs", _SCRIPT)
+assert _spec and _spec.loader
+sync_gcs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sync_gcs)
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _fake_gsutil(tmp_path: Path) -> Path:
+    script = tmp_path / "bin" / "gsutil"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "with open(os.environ['FAKE_GSUTIL_LOG'], 'a', encoding='utf-8') as fh:\n"
+        "    fh.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "match = os.environ.get('FAKE_GSUTIL_FAIL_MATCH', '')\n"
+        "if match and match in ' '.join(sys.argv[1:]):\n"
+        "    print('simulated gsutil failure', file=sys.stderr)\n"
+        "    sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
+def _commands(log_path: Path) -> list[list[str]]:
+    if not log_path.is_file():
+        return []
+    return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+
+
+def _make_year(
+    out_dir: Path,
+    layer: str,
+    dataset: str,
+    year: int,
+    *,
+    parquet_name: str,
+    payload: bytes,
+    run_id: str = "20261229T100000Z_abcd1234",
+    include_sql: bool = False,
+) -> None:
+    year_dir = out_dir / layer / dataset / str(year)
+    year_dir.mkdir(parents=True, exist_ok=True)
+    parquet = year_dir / parquet_name
+    parquet.write_bytes(payload)
+    metadata = {
+        "layer": layer,
+        "dataset": dataset,
+        "year": year,
+        "run_id": run_id,
+        "config_hash": "cfg-" + dataset,
+        "outputs": [
+            {"file": parquet_name, "sha256": _sha(payload), "bytes": len(payload)}
+        ],
+    }
+    (year_dir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    if include_sql:
+        sql_dir = year_dir / "_run"
+        sql_dir.mkdir(exist_ok=True)
+        (sql_dir / "rendered.sql").write_text("SELECT 1;", encoding="utf-8")
+
+
+def _make_mart_dataset_table(
+    out_dir: Path,
+    dataset: str,
+    *,
+    payload: bytes,
+    filename: str = "mart_trend.parquet",
+) -> None:
+    dataset_dir = out_dir / "mart" / dataset
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    (dataset_dir / filename).write_bytes(payload)
+    metadata = {
+        "layer": "mart_multi_year",
+        "dataset": dataset,
+        "config_hash": "cfg-multi",
+        "outputs": [{"file": filename, "sha256": _sha(payload), "bytes": len(payload)}],
+    }
+    (dataset_dir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs):
+    log = tmp_path / "gsutil.log"
+    monkeypatch.setenv("FAKE_GSUTIL_LOG", str(log))
+    gsutil = _fake_gsutil(tmp_path)
+    manifest_path = tmp_path / "publication.json"
+    code = sync_gcs.run_sync(
+        out_dir=tmp_path / "out" / "data",
+        manifest_path=manifest_path,
+        gsutil=str(gsutil),
+        **kwargs,
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return code, manifest, _commands(log)
+
+
+@pytest.mark.contract
+def test_flat_sync_preserva_comandi_e_scrive_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    clean_payload = b"clean-parquet"
+    mart_payload = b"mart-parquet"
+    trend_payload = b"trend-parquet"
+    _make_year(
+        out_dir,
+        "clean",
+        "titoli_studio",
+        2020,
+        parquet_name="titoli_studio_2020_clean.parquet",
+        payload=clean_payload,
+        include_sql=True,
+    )
+    _make_year(
+        out_dir,
+        "mart",
+        "titoli_studio",
+        2020,
+        parquet_name="titoli_studio_comparti.parquet",
+        payload=mart_payload,
+    )
+    _make_mart_dataset_table(out_dir, "titoli_studio", payload=trend_payload)
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="conto-annuale",
+        pattern="flat",
+    )
+
+    assert code == 0
+    assert manifest["sync_ok"] is True
+    assert manifest["prefix"] == "conto-annuale"
+    assert manifest["sync_pattern"] == "flat"
+    assert [layer["status"] for layer in manifest["layers"].values()] == ["synced", "synced"]
+
+    # Stesso ordine e stessi comandi storici: mart poi clean, dir con slash.
+    assert commands == [
+        [
+            "-m",
+            "rsync",
+            "-r",
+            f"{out_dir}/mart/",
+            "gs://dataciviclab-mart/conto-annuale/",
+        ],
+        [
+            "-m",
+            "rsync",
+            "-r",
+            f"{out_dir}/clean/",
+            "gs://dataciviclab-clean/conto-annuale/",
+        ],
+    ]
+
+    clean = manifest["layers"]["clean"]
+    mart = manifest["layers"]["mart"]
+    assert clean["partitions"][0]["dataset"] == "titoli_studio"
+    assert clean["partitions"][0]["year"] == 2020
+    assert clean["partitions"][0]["objects"] == [
+        {
+            "path": "conto-annuale/titoli_studio/2020/titoli_studio_2020_clean.parquet",
+            "sha256": _sha(clean_payload),
+            "bytes": len(clean_payload),
+        }
+    ]
+    assert clean["partitions"][0]["files_count"] == 3  # parquet + metadata + sql
+    assert clean["partitions"][0]["metadata_sha256"] is not None
+    assert mart["partitions"][0]["objects"][0]["sha256"] == _sha(mart_payload)
+    assert len(mart["dataset_tables"]) == 1
+    table = mart["dataset_tables"][0]
+    assert table["dataset"] == "titoli_studio"
+    assert table["metadata_synced"] is True
+    assert table["objects"] == [
+        {
+            "path": "conto-annuale/titoli_studio/mart_trend.parquet",
+            "sha256": _sha(trend_payload),
+            "bytes": len(trend_payload),
+        }
+    ]
+    assert mart["objects_count"] == 2
+    assert mart["bytes_total"] == len(mart_payload) + len(trend_payload)
+
+
+@pytest.mark.contract
+def test_flat_mart_only_salta_clean_senza_errore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(
+        out_dir,
+        "mart",
+        "compose_dataset",
+        2024,
+        parquet_name="compose_dataset_2024.parquet",
+        payload=b"mart",
+    )
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="",
+        pattern="flat",
+    )
+
+    assert code == 0
+    assert manifest["layers"]["clean"]["status"] == "skipped_no_data"
+    assert manifest["layers"]["mart"]["status"] == "synced"
+    assert manifest["sync_ok"] is True
+    assert len(commands) == 1
+    assert commands[0][-1] == "gs://dataciviclab-mart/"
+
+
+@pytest.mark.contract
+def test_flat_senza_parquet_fallisce_e_scrive_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="repo",
+        pattern="flat",
+    )
+
+    assert code == 1
+    assert manifest["sync_ok"] is False
+    assert "nessun parquet" in manifest["error"]
+    assert commands == []
+    assert manifest["layers"]["clean"]["status"] == "skipped_no_data"
+    assert manifest["layers"]["mart"]["status"] == "skipped_no_data"
+
+
+@pytest.mark.contract
+def test_flat_fallimento_layer_registra_parziale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(
+        out_dir,
+        "clean",
+        "demo",
+        2020,
+        parquet_name="demo.parquet",
+        payload=b"clean",
+    )
+    _make_year(
+        out_dir,
+        "mart",
+        "demo",
+        2020,
+        parquet_name="demo.parquet",
+        payload=b"mart",
+    )
+    monkeypatch.setenv("FAKE_GSUTIL_FAIL_MATCH", "dataciviclab-clean")
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="repo",
+        pattern="flat",
+    )
+
+    assert code == 1
+    assert manifest["sync_ok"] is False
+    assert manifest["layers"]["mart"]["status"] == "synced"
+    assert manifest["layers"]["clean"]["status"] == "failed"
+    assert "gsutil fallito" in manifest["layers"]["clean"]["error"]
+    assert len(commands) == 2  # mart ok, clean tentato e fallito
+
+
+@pytest.mark.contract
+def test_per_dataset_preserva_comandi_e_dataset_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    clean_payload = b"clean"
+    mart_payload = b"mart"
+    trend_payload = b"trend"
+    _make_year(
+        out_dir,
+        "clean",
+        "titoli_studio",
+        2020,
+        parquet_name="titoli_studio_2020_clean.parquet",
+        payload=clean_payload,
+    )
+    _make_year(
+        out_dir,
+        "mart",
+        "titoli_studio",
+        2020,
+        parquet_name="titoli_studio_comparti.parquet",
+        payload=mart_payload,
+    )
+    _make_mart_dataset_table(out_dir, "titoli_studio", payload=trend_payload)
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="conto-annuale",
+        pattern="per-dataset",
+    )
+
+    assert code == 0
+    assert manifest["sync_ok"] is True
+    assert commands == [
+        [
+            "-m",
+            "rsync",
+            "-r",
+            f"{out_dir}/clean/titoli_studio/2020/",
+            "gs://dataciviclab-clean/conto-annuale/titoli_studio/2020/",
+        ],
+        [
+            "-m",
+            "rsync",
+            "-r",
+            f"{out_dir}/mart/titoli_studio/2020/",
+            "gs://dataciviclab-mart/conto-annuale/titoli_studio/2020/",
+        ],
+        [
+            "-m",
+            "cp",
+            f"{out_dir}/mart/titoli_studio/mart_trend.parquet",
+            "gs://dataciviclab-mart/conto-annuale/titoli_studio/",
+        ],
+    ]
+    # Il metadata multi-anno non viene copiato in per-dataset (come prima).
+    assert all("metadata.json" not in " ".join(cmd) for cmd in commands)
+    mart = manifest["layers"]["mart"]
+    assert mart["status"] == "synced"
+    assert len(mart["partitions"]) == 1
+    assert len(mart["dataset_tables"]) == 1
+    table = mart["dataset_tables"][0]
+    assert table["metadata_synced"] is False
+    assert table["objects"][0]["path"] == "conto-annuale/titoli_studio/mart_trend.parquet"
+    assert table["objects"][0]["sha256"] == _sha(trend_payload)
+
+
+@pytest.mark.contract
+def test_per_dataset_mart_solo_anni_senza_tabelle_dataset_e_synced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(out_dir, "clean", "demo", 2020, parquet_name="demo_clean.parquet", payload=b"clean")
+    _make_year(out_dir, "mart", "demo", 2020, parquet_name="demo_mart.parquet", payload=b"mart")
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="repo",
+        pattern="per-dataset",
+    )
+
+    assert code == 0
+    assert manifest["layers"]["clean"]["status"] == "synced"
+    assert manifest["layers"]["mart"]["status"] == "synced"
+    assert len(manifest["layers"]["mart"]["partitions"]) == 1
+    assert manifest["layers"]["mart"]["dataset_tables"] == []
+    assert len(commands) == 2  # solo rsync dei due anni, nessun cp top-level
+
+
+@pytest.mark.contract
+def test_per_dataset_clean_fallito_non_sincronizza_mart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(out_dir, "clean", "demo", 2020, parquet_name="demo.parquet", payload=b"clean")
+    _make_year(out_dir, "mart", "demo", 2020, parquet_name="demo.parquet", payload=b"mart")
+    monkeypatch.setenv("FAKE_GSUTIL_FAIL_MATCH", "dataciviclab-clean")
+
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="",
+        pattern="per-dataset",
+    )
+
+    assert code == 1
+    assert manifest["layers"]["clean"]["status"] == "failed"
+    assert manifest["layers"]["mart"]["status"] == "not_run"
+    assert len(commands) == 1
+
+
+@pytest.mark.contract
+def test_sync_pattern_non_valido_fallisce_col_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(out_dir, "clean", "demo", 2020, parquet_name="demo.parquet", payload=b"clean")
+    code, manifest, commands = _run(
+        tmp_path,
+        monkeypatch,
+        prefix="",
+        pattern="boh",
+    )
+    assert code == 1
+    assert manifest["sync_ok"] is False
+    assert "sync-pattern non valido" in manifest["error"]
+    assert commands == []

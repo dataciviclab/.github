@@ -1,0 +1,58 @@
+name: 'Sync GCS (org-level)'
+description: |
+  Sincronizza clean e mart su GCS (flat o per-dataset) e scrive un manifest
+  JSON con esito, partizioni, oggetti e hash confermati pubblicati.
+
+  Sostituisce gli step inline `Sync to GCS (flat)` e `Sync to GCS (per-dataset)`
+  di pipeline-reusable.yml mantenendo stessi bucket, comandi, log e condizioni
+  di skip. L'autenticazione GCP (WIF) e `gsutil` devono essere gia' pronti
+  nel job chiamante.
+
+  Il manifest viene scritto anche in caso di fallimento (con `sync_ok: false`)
+  ed e' consumato dall'action `archive-raw-runs`.
+
+inputs:
+  prefix:
+    description: "Prefisso GCS risolto (puo' essere vuoto per la radice del bucket)"
+    required: false
+    default: ""
+  pattern:
+    description: "flat o per-dataset"
+    required: true
+  out-dir:
+    description: "Directory output locale"
+    required: false
+    default: "out/data"
+  manifest-path:
+    description: "Path del manifest JSON da scrivere (condiviso con archive-raw-runs)"
+    required: true
+  clean-bucket:
+    description: "Bucket CLEAN"
+    required: false
+    default: "dataciviclab-clean"
+  mart-bucket:
+    description: "Bucket MART"
+    required: false
+    default: "dataciviclab-mart"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Sync clean/mart and write publication manifest
+      shell: bash
+      env:
+        SYNC_PREFIX: ${{ inputs.prefix }}
+        SYNC_PATTERN: ${{ inputs.pattern }}
+        SYNC_OUT_DIR: ${{ inputs.out-dir }}
+        SYNC_MANIFEST_PATH: ${{ inputs.manifest-path }}
+        SYNC_CLEAN_BUCKET: ${{ inputs.clean-bucket }}
+        SYNC_MART_BUCKET: ${{ inputs.mart-bucket }}
+      run: |
+        set -euo pipefail
+        python3 "${{ github.action_path }}/sync_gcs.py" \
+          --prefix "$SYNC_PREFIX" \
+          --pattern "$SYNC_PATTERN" \
+          --out-dir "$SYNC_OUT_DIR" \
+          --manifest-path "$SYNC_MANIFEST_PATH" \
+          --clean-bucket "$SYNC_CLEAN_BUCKET" \
+          --mart-bucket "$SYNC_MART_BUCKET"
