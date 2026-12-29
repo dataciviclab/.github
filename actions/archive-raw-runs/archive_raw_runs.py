@@ -62,6 +62,9 @@ _QUERY_PAIR_RE = re.compile(r"([?&])([^=&#\s\"'<>]+)=([^&#\s\"'<>]*)")
 _ENCODED_QUERY_PAIR_RE = re.compile(
     r"(?i)(%3F|%26)([A-Za-z0-9_.%-]+?)(%3D)((?:(?!%26|%3F)[^\s\"'<>])*)"
 )
+_FREETEXT_SECRET_RE = re.compile(
+    rf"(?i)(?<![A-Za-z0-9_\-])({_SENSITIVE_PARAM_NAMES})=([^\s\"'<>;,&]+)"
+)
 _BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]+")
 _AUTH_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*)(?!\[REDACTED\])[^\s,;]+")
 _PRIVATE_KEY_RE = re.compile(
@@ -72,6 +75,7 @@ _FORBIDDEN_TEXT_RE = re.compile(
     rf"(?i)((?:x-goog-signature|x-goog-credential|x-amz-signature|"
     rf"x-amz-credential|x-amz-security-token)(?:=|%3D)(?!REDACTED\b)|"
     rf"(?:[?&]|%3F|%26){_SENSITIVE_PARAM_NAMES}(?:=|%3D)(?!REDACTED\b)|"
+    rf"(?<![A-Za-z0-9_\-]){_SENSITIVE_PARAM_NAMES}=(?!REDACTED\b)[^\s\"'<>;,&]+|"
     r"Authorization\s*:\s*(?!\[REDACTED\])\S+|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+(?!\[REDACTED\])\S+)"
 )
@@ -229,6 +233,16 @@ def _sanitize_string_core(value: str, workspace: str, depth: int) -> tuple[str, 
         return match.group(0)
 
     result = _ENCODED_QUERY_PAIR_RE.sub(_encoded_query_repl, result)
+
+    def _freetext_repl(match: re.Match[str]) -> str:
+        nonlocal changed
+        key, value = match.groups()
+        if value != "REDACTED":
+            changed = True
+            return f"{key}=REDACTED"
+        return match.group(0)
+
+    result = _FREETEXT_SECRET_RE.sub(_freetext_repl, result)
 
     def _sub(pattern: re.Pattern[str], repl: Any, text: str) -> str:
         nonlocal changed

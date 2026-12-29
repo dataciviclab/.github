@@ -687,6 +687,25 @@ def test_sanitizer_oscura_url_codificato_dentro_url_e_url_relativo() -> None:
 
 
 @pytest.mark.policy
+def test_sanitizer_oscura_coppie_sensibili_in_testo_libero() -> None:
+    payload = {
+        "error": "Request failed: api_key=SECRETKEY in body; token=SECRETTOKEN",
+        "other": "connection ok, key=SECRETPLAIN",
+    }
+    sanitized, changed = archive.sanitize_payload(payload, "/ws")
+    assert changed is True
+    dumped = json.dumps(sanitized)
+    for secret in ("SECRETKEY", "SECRETTOKEN", "SECRETPLAIN"):
+        assert secret not in dumped
+    assert "api_key=REDACTED" in sanitized["error"]
+    assert "token=REDACTED" in sanitized["error"]
+    assert sanitized["other"] == "connection ok, key=REDACTED"
+    archive._validate_sanitized_text(dumped)
+    with pytest.raises(archive.ArchiveError):
+        archive._validate_sanitized_text("Request failed: api_key=SECRET")
+
+
+@pytest.mark.policy
 def test_upload_remote_disconnected_retry_e_412_recuperato(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import http.client
     import io

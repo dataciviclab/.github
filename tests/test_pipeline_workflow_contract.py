@@ -32,3 +32,11 @@ def test_archive_raw_runs_default_spento() -> None:
     )
     assert match
     assert 'default: "false"' in match.group(1)
+
+
+def test_snapshot_pre_run_non_blocca_la_pipeline() -> None:
+    snapshot = _step_block("Snapshot archive inputs (pre-run)")
+    assert "id: archive-snapshot" in snapshot
+    assert "continue-on-error: true" in snapshot
+    archive = _step_block("Archive raw metadata and run records")
+    assert "steps.archive-snapshot.outcome == 'success'" in archive
