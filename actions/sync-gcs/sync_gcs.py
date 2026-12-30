@@ -188,8 +188,13 @@ def _latest_run_records(out_dir: Path) -> dict[tuple[str, str], dict[str, Any]]:
     for path in sorted(runs_dir.glob("*/*/*.json")):
         if not path.is_file():
             continue
-        rec = _load_json(path)
-        if not rec:
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"::warning::sync-gcs: run record non leggibile ignorato: {path}: {exc}")
+            continue
+        if not isinstance(rec, dict) or not rec:
+            print(f"::warning::sync-gcs: run record vuoto/non oggetto ignorato: {path}")
             continue
         dataset = str(rec.get("dataset") or path.parent.parent.name)
         year = str(rec.get("year") or path.parent.name)
@@ -232,15 +237,24 @@ def _excluded_units(out_dir: Path) -> dict[tuple[str, str], str]:
     return excluded
 
 
-def _excluded_multiyear_mart(out_dir: Path) -> dict[str, set[str]]:
-    """File flat del mart multi-anno da escludere se validation.passed=false."""
-    result: dict[str, set[str]] = {}
+def _excluded_multiyear_mart(out_dir: Path) -> dict[str, dict[str, Any]]:
+    """File flat del mart multi-anno da escludere (validazione fallita o interrotto)."""
+    result: dict[str, dict[str, Any]] = {}
     mart_dir = out_dir / "mart"
     if not mart_dir.is_dir():
         return result
     for dataset_dir in sorted((p for p in mart_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
         meta_path = dataset_dir / "metadata.json"
         if not meta_path.is_file():
+            # Il toolkit crea mart/<ds>/_run prima dei parquet multi-anno e
+            # scrive metadata.json solo a validazione conclusa: _run senza
+            # metadata = mart interrotto, mai validato.
+            names = {p.name for p in dataset_dir.glob("*.parquet") if p.is_file()}
+            if names and (dataset_dir / "_run").is_dir():
+                result[dataset_dir.name] = {
+                    "files": names,
+                    "reason": "mart multi-anno interrotto (_run senza metadata.json)",
+                }
             continue
         meta = _load_json(meta_path)
         if meta.get("layer") != "mart_multi_year":
@@ -259,14 +273,14 @@ def _excluded_multiyear_mart(out_dir: Path) -> dict[str, set[str]]:
             for item in output_paths:
                 if isinstance(item, str):
                     names.add(Path(item).name)
-        result[dataset_dir.name] = names
+        result[dataset_dir.name] = {"files": names, "reason": "validation.passed=false"}
     return result
 
 
 def _record_exclusions(
     manifest: dict[str, Any],
     excluded_units: dict[tuple[str, str], str],
-    excluded_multi: dict[str, set[str]],
+    excluded_multi: dict[str, dict[str, Any]],
 ) -> None:
     entries: list[dict[str, Any]] = []
     for (dataset, year), reason in sorted(excluded_units.items()):
@@ -282,19 +296,21 @@ def _record_exclusions(
             f"::notice::sync-gcs: escluso {dataset}/{year} ({reason}) — "
             "resta online la versione precedente"
         )
-    for dataset, files in sorted(excluded_multi.items()):
+    for dataset, info in sorted(excluded_multi.items()):
+        files = info["files"]
+        reason = info["reason"]
         entries.append(
             {
                 "scope": "mart_multi_year",
                 "dataset": dataset,
                 "year": None,
-                "reason": "validation.passed=false",
+                "reason": reason,
                 "files": sorted(files),
             }
         )
         print(
-            f"::notice::sync-gcs: escluso mart multi-anno {dataset} "
-            f"({', '.join(sorted(files))}) — resta online la versione precedente"
+            f"::notice::sync-gcs: escluso mart multi-anno {dataset} ({reason}; "
+            f"{', '.join(sorted(files))}) — resta online la versione precedente"
         )
     manifest["excluded"] = entries
 
@@ -323,7 +339,7 @@ def _stage_flat_layer(
     layer_key: str,
     out_dir: Path,
     excluded_units: dict[tuple[str, str], str],
-    excluded_multi: dict[str, set[str]],
+    excluded_multi: dict[str, dict[str, Any]],
 ) -> tuple[Path, Path | None]:
     present_units = {
         (dataset, year)
@@ -332,7 +348,8 @@ def _stage_flat_layer(
     }
     present_multi: dict[str, set[str]] = {}
     if layer_key == "mart":
-        for dataset, names in excluded_multi.items():
+        for dataset, info in excluded_multi.items():
+            names = info["files"]
             dataset_dir = layer_dir / dataset
             if dataset_dir.is_dir() and any((dataset_dir / name).exists() for name in names):
                 present_multi[dataset] = names
@@ -359,6 +376,8 @@ def _stage_flat_layer(
         for child in sorted(entry.iterdir(), key=lambda p: p.name):
             if child.is_dir():
                 if (dataset, child.name) in present_units:
+                    continue
+                if layer_key == "mart" and dataset in present_multi and child.name == "_run":
                     continue
                 _copy_tree_links(child, dataset_stage / child.name)
             elif child.is_file():
@@ -407,6 +426,8 @@ def _collect_flat_layer(
     for dataset_dir in sorted((p for p in local_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
         dataset = dataset_dir.name
         for child in sorted((p for p in dataset_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
+            if not child.name.isdigit():
+                continue
             layer["partitions"].append(
                 _partition_entry(
                     prefix=prefix,
@@ -438,7 +459,7 @@ def _sync_flat(
     clean_bucket: str,
     mart_bucket: str,
     excluded_units: dict[tuple[str, str], str],
-    excluded_multi: dict[str, set[str]],
+    excluded_multi: dict[str, dict[str, Any]],
 ) -> None:
     seg = f"{prefix}/" if prefix else ""
     synced = 0
@@ -490,7 +511,7 @@ def _sync_per_dataset(
     clean_bucket: str,
     mart_bucket: str,
     excluded_units: dict[tuple[str, str], str],
-    excluded_multi: dict[str, set[str]],
+    excluded_multi: dict[str, dict[str, Any]],
 ) -> None:
     seg = f"{prefix}/" if prefix else ""
 
@@ -504,6 +525,8 @@ def _sync_per_dataset(
             slug_synced = 0
             for year_dir in sorted((p for p in slug_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
                 year = year_dir.name
+                if not year.isdigit():
+                    continue
                 if (slug, year) in excluded_units:
                     clean_excluded_present = True
                     continue
@@ -546,6 +569,8 @@ def _sync_per_dataset(
             slug_synced = 0
             for year_dir in sorted((p for p in slug_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
                 year = year_dir.name
+                if not year.isdigit():
+                    continue
                 if (slug, year) in excluded_units:
                     mart_excluded_present = True
                     continue
@@ -567,7 +592,7 @@ def _sync_per_dataset(
                 )
                 mart_commands += 1
                 slug_synced += 1
-            excluded_files = excluded_multi.get(slug, set())
+            excluded_files = set(excluded_multi.get(slug, {}).get("files", set()))
             all_top_parquets = sorted(path for path in slug_dir.glob("*.parquet") if path.is_file())
             top_parquets = [path for path in all_top_parquets if path.name not in excluded_files]
             if len(top_parquets) != len(all_top_parquets):

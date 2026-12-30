@@ -668,3 +668,61 @@ def test_per_dataset_esclude_unita_fallita_e_multiyear_non_valido(
         "gs://dataciviclab-mart/repo/buono/2020/",
         "gs://dataciviclab-mart/repo/buono/2021/",
     ]
+
+
+@pytest.mark.contract
+def test_multiyear_interrotto_senza_metadata_escluso_in_flat_e_per_dataset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for pattern in ("flat", "per-dataset"):
+        root = tmp_path / pattern
+        root.mkdir()
+        out_dir = root / "out" / "data"
+        _make_year(out_dir, "clean", "demo", 2020, parquet_name="clean.parquet", payload=b"clean")
+        _make_year(out_dir, "mart", "demo", 2020, parquet_name="mart.parquet", payload=b"mart")
+        _write_run_record(out_dir, "demo", 2020, status="SUCCESS")
+        multi_dir = out_dir / "mart" / "demo"
+        (multi_dir / "prima.parquet").write_bytes(b"interrupted-1")
+        (multi_dir / "seconda.parquet").write_bytes(b"interrupted-2")
+        run_dir = multi_dir / "_run"
+        run_dir.mkdir()
+        (run_dir / "01_prima.sql").write_text("SELECT 1;", encoding="utf-8")
+
+        code, manifest, commands = _run(root, monkeypatch, prefix="repo", pattern=pattern)
+
+        assert code == 0, pattern
+        assert manifest["sync_ok"] is True
+        multi_ex = [ex for ex in manifest["excluded"] if ex["scope"] == "mart_multi_year"]
+        assert len(multi_ex) == 1
+        assert multi_ex[0]["dataset"] == "demo"
+        assert "interrotto" in multi_ex[0]["reason"]
+        assert multi_ex[0]["files"] == ["prima.parquet", "seconda.parquet"]
+        assert manifest["layers"]["mart"]["dataset_tables"] == []
+        # Gli anni singoli restano pubblicati
+        assert [p["year"] for p in manifest["layers"]["mart"]["partitions"]] == [2020]
+        if pattern == "per-dataset":
+            assert not any("cp" in cmd[:3] for cmd in commands)
+
+
+@pytest.mark.contract
+def test_run_record_corrotto_avvisa_e_non_esclude(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _make_year(out_dir, "clean", "demo", 2020, parquet_name="clean.parquet", payload=b"clean")
+    _make_year(out_dir, "mart", "demo", 2020, parquet_name="mart.parquet", payload=b"mart")
+    bad = out_dir / "_runs" / "demo" / "2020" / "broken.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{not-json", encoding="utf-8")
+
+    code, manifest, _commands = _run(tmp_path, monkeypatch, prefix="repo", pattern="flat")
+
+    assert code == 0
+    assert manifest["excluded"] == []
+    assert [p["year"] for p in manifest["layers"]["clean"]["partitions"]] == [2020]
+    out = capsys.readouterr().out
+    assert "::warning::sync-gcs: run record non leggibile" in out
+    assert str(bad) in out
