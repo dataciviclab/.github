@@ -965,3 +965,47 @@ def test_nessun_nuovo_artefatto_registra_comunque_il_riassunto(tmp_path: Path, f
     assert summary["runs"] == []
     assert summary["raw"]["uploaded"] == []
     assert summary["outcomes"]["run"] == "failure"
+
+
+@pytest.mark.contract
+def test_build_publication_riporta_motivo_esclusione_dal_manifest(tmp_path: Path) -> None:
+    state = {
+        "sync_ok": True,
+        "status": "synced",
+        "manifest_present": True,
+        "layers": {},
+        "excluded": [
+            {
+                "scope": "dataset_year",
+                "dataset": DATASET,
+                "year": YEAR,
+                "reason": "run record FAILED",
+            },
+            {
+                "scope": "dataset_year",
+                "dataset": "altro",
+                "year": YEAR,
+                "reason": "run record ABORTED",
+            },
+            {
+                "scope": "mart_multi_year",
+                "dataset": DATASET,
+                "year": None,
+                "reason": "validation.passed=false",
+                "files": ["mart_trend.parquet"],
+            },
+        ],
+    }
+    publication = archive._build_publication(
+        DATASET,
+        str(YEAR),
+        out_dir=tmp_path,
+        prefix=PREFIX,
+        state=state,
+    )
+    assert [entry["reason"] for entry in publication["excluded"]] == [
+        "run record FAILED",
+        "validation.passed=false",
+    ]
+    assert publication["clean"]["synced"] is False
+    assert publication["mart"]["synced"] is False

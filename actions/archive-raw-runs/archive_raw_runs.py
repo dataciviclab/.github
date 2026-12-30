@@ -816,11 +816,21 @@ def _build_publication(
     prefix: str,
     state: dict[str, Any],
 ) -> dict[str, Any]:
+    excluded: list[dict[str, Any]] = []
+    raw_excluded = state.get("excluded")
+    if isinstance(raw_excluded, list):
+        for item in raw_excluded:
+            if not isinstance(item, dict) or str(item.get("dataset")) != dataset:
+                continue
+            scope = item.get("scope")
+            if scope == "mart_multi_year" or (scope == "dataset_year" and str(item.get("year")) == year):
+                excluded.append(item)
     return {
         "sync_ok": bool(state.get("sync_ok")),
         "sync_status": state.get("status", "not_run"),
         "manifest_present": bool(state.get("manifest_present")),
         "sync_error": state.get("error"),
+        "excluded": excluded,
         "clean": _layer_block("clean", dataset=dataset, year=year, out_dir=out_dir, prefix=prefix, state=state),
         "mart": _layer_block("mart", dataset=dataset, year=year, out_dir=out_dir, prefix=prefix, state=state),
     }
