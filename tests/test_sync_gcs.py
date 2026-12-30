@@ -726,3 +726,27 @@ def test_run_record_corrotto_avvisa_e_non_esclude(
     out = capsys.readouterr().out
     assert "::warning::sync-gcs: run record non leggibile" in out
     assert str(bad) in out
+
+
+@pytest.mark.contract
+def test_flat_solo_run_record_fallito_senza_parquet_fallisce(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out_dir = tmp_path / "out" / "data"
+    _write_run_record(out_dir, "ds", 2026, status="FAILED")
+
+    code, manifest, commands = _run(tmp_path, monkeypatch, prefix="repo", pattern="flat")
+
+    assert code == 1
+    assert manifest["sync_ok"] is False
+    assert "nessun parquet" in manifest["error"]
+    assert commands == []
+    assert manifest["excluded"] == [
+        {
+            "scope": "dataset_year",
+            "dataset": "ds",
+            "year": 2026,
+            "reason": "run record FAILED",
+        }
+    ]

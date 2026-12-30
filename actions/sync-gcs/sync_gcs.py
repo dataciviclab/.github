@@ -498,7 +498,7 @@ def _sync_flat(
         finally:
             if stage_root is not None:
                 shutil.rmtree(stage_root, ignore_errors=True)
-    if synced == 0 and not manifest.get("excluded"):
+    if synced == 0 and not any(_parquet_files(out_dir / key) for key in ("mart", "clean")):
         raise SyncError("nessun parquet da sincronizzare in out/data/ (né mart né clean)")
 
 
