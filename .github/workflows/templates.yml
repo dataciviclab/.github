@@ -98,4 +98,4 @@ jobs:
         run: python -m pip install pytest
 
       - name: Test sync-gcs and archive-raw-runs
-        run: python -m pytest tests/test_sync_gcs.py tests/test_archive_raw_runs.py tests/test_pipeline_actions_integration.py tests/test_pipeline_workflow_contract.py -q
+        run: python -m pytest tests/test_sync_gcs.py tests/test_archive_raw_runs.py tests/test_pipeline_actions_integration.py tests/test_pipeline_workflow_contract.py tests/test_config_check_workflow.py -q
