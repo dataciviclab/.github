@@ -427,6 +427,11 @@ def _prepare_json(path: Path, workspace: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _run_record_paths(runs_dir: Path) -> list[Path]:
+    """Tutti i record in ``_runs``: YearRun e PipelineRun (``_pipeline``)."""
+    return sorted(path for path in runs_dir.rglob("*.json") if path.is_file())
+
+
 def snapshot_inputs(out_dir: Path, snapshot_dir: Path) -> Path:
     before: dict[str, Any] = {"schema_version": 1, "runs": [], "raw": {}}
     if out_dir.is_dir():
@@ -434,8 +439,7 @@ def snapshot_inputs(out_dir: Path, snapshot_dir: Path) -> Path:
         if runs_dir.is_dir():
             before["runs"] = sorted(
                 path.relative_to(out_dir).as_posix()
-                for path in runs_dir.rglob("*.json")
-                if path.is_file()
+                for path in _run_record_paths(runs_dir)
             )
         raw_dir = out_dir / "raw"
         if raw_dir.is_dir():
@@ -919,6 +923,7 @@ def archive_outputs(
     raw_uploaded: list[dict[str, Any]] = []
     raw_errors: list[dict[str, Any]] = []
     run_results: list[dict[str, Any]] = []
+    pipeline_results: list[dict[str, Any]] = []
     global_errors: list[dict[str, Any]] = []
 
     tmp_root = Path(tempfile.mkdtemp(prefix=".archive-", dir=str(snapshot_dir)))
@@ -1047,7 +1052,7 @@ def archive_outputs(
         runs_dir = out_dir / "_runs"
         record_paths: list[Path] = []
         if runs_dir.is_dir():
-            record_paths = sorted(path for path in runs_dir.rglob("*.json") if path.is_file())
+            record_paths = _run_record_paths(runs_dir)
         for record_path in record_paths:
             rel = record_path.relative_to(out_dir).as_posix()
             if rel in before_runs:
@@ -1056,9 +1061,107 @@ def archive_outputs(
             if len(parts) != 3:
                 error = "layout run record inatteso"
                 global_errors.append({"path": rel, "error": error})
-                run_results.append(
+                bucket_results = (
+                    pipeline_results
+                    if len(parts) > 1 and parts[1] == "_pipeline"
+                    else run_results
+                )
+                bucket_results.append(
                     {"record_path": rel, "uploaded": False, "error": error}
                 )
+                continue
+            if parts[1] == "_pipeline":
+                try:
+                    original_bytes = record_path.read_bytes()
+                    source_record_sha = _sha256_bytes(original_bytes)
+                    record = json.loads(original_bytes.decode("utf-8"))
+                    if not isinstance(record, dict):
+                        raise ArchiveError("pipeline run record non oggetto JSON")
+                    record_type = record.get("record_type")
+                    if record_type is not None and record_type != "pipeline_run":
+                        raise ArchiveError(
+                            f"record_type inatteso in _pipeline: {record_type!r}"
+                        )
+                    dataset = _safe_component(
+                        str(record.get("dataset") or parts[0]), "dataset"
+                    )
+                    pipeline_run_id = _safe_component(
+                        str(record.get("pipeline_run_id") or record_path.stem),
+                        "pipeline_run_id",
+                    )
+                except (
+                    OSError,
+                    UnicodeDecodeError,
+                    json.JSONDecodeError,
+                    ArchiveError,
+                ) as exc:
+                    global_errors.append({"path": rel, "error": str(exc)})
+                    pipeline_results.append(
+                        {"record_path": rel, "uploaded": False, "error": str(exc)}
+                    )
+                    continue
+                enriched = dict(record)
+                enriched["github"] = github
+                enriched["archive"] = {
+                    "schema_version": ARCHIVE_SCHEMA_VERSION,
+                    "sanitizer_version": SANITIZER_VERSION,
+                    "archived_at": archived_at,
+                    "source_record_sha256": source_record_sha,
+                }
+                try:
+                    sanitized_record, _ = sanitize_payload(enriched, workspace)
+                    payload_bytes = _dump_json_bytes(sanitized_record)
+                    _validate_sanitized_payload(sanitized_record)
+                except ArchiveError as exc:
+                    global_errors.append({"path": rel, "error": str(exc)})
+                    pipeline_results.append(
+                        {
+                            "dataset": dataset,
+                            "pipeline_run_id": pipeline_run_id,
+                            "record_path": rel,
+                            "uploaded": False,
+                            "error": str(exc),
+                        }
+                    )
+                    continue
+                dest_path = _join_path(
+                    prefix,
+                    dataset,
+                    "_pipeline",
+                    f"{run_id}-{run_attempt}-{pipeline_run_id}.json",
+                )
+                tmp_record = tmp_root / f"pipeline-{len(pipeline_results)}.json"
+                tmp_record.write_bytes(payload_bytes)
+                uploaded = False
+                upload_error: str | None = None
+                try:
+                    _upload_gcloud(
+                        gcloud,
+                        tmp_record,
+                        runs_bucket,
+                        dest_path,
+                        precondition=True,
+                        api_base=gcs_api_base,
+                    )
+                    uploaded = True
+                except UploadError as exc:
+                    upload_error = str(exc)
+                    global_errors.append({"object": dest_path, "error": upload_error})
+                pipeline_results.append(
+                    {
+                        "dataset": dataset,
+                        "pipeline_run_id": pipeline_run_id,
+                        "status": record.get("status"),
+                        "record_path": rel,
+                        "object": dest_path,
+                        "sha256": _sha256_bytes(payload_bytes),
+                        "bytes": len(payload_bytes),
+                        "uploaded": uploaded,
+                        **({"error": upload_error} if upload_error else {}),
+                    }
+                )
+                if uploaded:
+                    print(f"✅ PipelineRun archiviato: gs://{runs_bucket}/{dest_path}")
                 continue
             path_dataset, path_year = parts[0], parts[1]
             try:
@@ -1215,6 +1318,7 @@ def archive_outputs(
             "sync": sync_state,
             "raw": {"uploaded": raw_uploaded, "errors": raw_errors},
             "runs": run_results,
+            "pipeline_runs": pipeline_results,
             "errors": list(global_errors),
         }
         try:
@@ -1247,6 +1351,7 @@ def archive_outputs(
             "Archive completato: "
             f"raw={len(raw_uploaded)} oggetti, "
             f"runs={sum(1 for item in run_results if item.get('uploaded'))}/{len(run_results)}, "
+            f"pipeline_runs={sum(1 for item in pipeline_results if item.get('uploaded'))}/{len(pipeline_results)}, "
             f"summary={'ok' if summary_uploaded else 'errore'}"
         )
         if global_errors or raw_errors or not summary_uploaded:
