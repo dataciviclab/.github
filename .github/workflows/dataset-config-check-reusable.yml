@@ -85,6 +85,7 @@ jobs:
           SQL_CHECK: ${{ inputs.sql_check }}
           TOOLKIT_ALLOW_SCRIPT_SOURCE: "1"
         run: |
+          CONFIG_ERRORS=0
           SYNTAX_ERRORS=0
           WARNINGS=0
           # Se configs è fornito, usa solo quelli; altrimenti find su globs
@@ -183,14 +184,21 @@ jobs:
               fi
               if [ "$SQL_CHECK" = "true" ] && [ "$(jq -r '.sql_syntax.ok' "$REPORT")" = "false" ]; then
                 echo "❌ $cfg SQL syntax (blocking)"
-                jq -r '.sql_syntax.errors[]? | "     ✗ " + .' "$REPORT"
+                jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .sql_syntax.errors[]? | msg | "     ✗ " + .' "$REPORT"
                 SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
+                rm -f "$REPORT"
+                continue
+              fi
+              if [ "$(jq -r '.config_check.ok' "$REPORT")" = "false" ]; then
+                echo "❌ $cfg config (blocking)"
+                jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .config_check.errors[]? | msg | "     ✗ config: " + .' "$REPORT"
+                CONFIG_ERRORS=$((CONFIG_ERRORS + 1))
                 rm -f "$REPORT"
                 continue
               fi
               if [ "$(jq -r '.status' "$REPORT")" != "passed" ]; then
                 echo "⚠️  $cfg preflight non deterministico fallito (fonte/config) — non blocking"
-                jq -r '.config_check.errors[]? | "     ✗ config: " + .' "$REPORT"
+                jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .config_check.errors[]? | msg | "     ✗ config: " + .' "$REPORT"
                 UNREACHABLE=$(jq -r '[.sources[] | select(.reachable == false)] | length' "$REPORT")
                 if [ "$UNREACHABLE" -gt 0 ]; then
                   echo "     ⚠ fonti non raggiungibili: $UNREACHABLE"
@@ -202,6 +210,17 @@ jobs:
               rm -f "$REPORT"
             done < /tmp/configs.txt
           else
+            # ── Config check: deterministico, bloccante ──────────────────
+            BAD_CFG=$(jq -r '.rows[] | select(.config_ok == false) | .config' "$REPORT")
+            while IFS= read -r cfg; do
+              [ -z "$cfg" ] && continue
+              echo "❌ $cfg config (blocking)"
+              # Dettaglio errori dal report per-config (solo config rotte).
+              toolkit run preflight --config "$cfg" --sql-only --json 2>/dev/null \
+                | jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .config_check.errors[]? | msg | "     ✗ config: " + .' || true
+              CONFIG_ERRORS=$((CONFIG_ERRORS + 1))
+            done <<< "$BAD_CFG"
+
             # ── Sintassi SQL: deterministica, bloccante ──────────────────
             if [ "$SQL_CHECK" = "true" ]; then
               BAD=$(jq -r '.rows[] | select(.sql_syntax_ok == false) | .config' "$REPORT")
@@ -210,7 +229,7 @@ jobs:
                 echo "❌ $cfg SQL syntax (blocking)"
                 # Dettaglio errori dal report per-config (solo config rotte).
                 toolkit run preflight --config "$cfg" --sql-check --sql-only --json 2>/dev/null \
-                  | jq -r '.sql_syntax.errors[]? | "     ✗ " + .' || true
+                  | jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .sql_syntax.errors[]? | msg | "     ✗ " + .' || true
                 SYNTAX_ERRORS=$((SYNTAX_ERRORS + 1))
               done <<< "$BAD"
               OK_SQL=$(jq -r '[.rows[] | select(.sql_syntax_ok == true)] | length' "$REPORT")
@@ -218,13 +237,13 @@ jobs:
             fi
 
             # ── Rete/config/preview: non deterministico, advisory ────────
-            WARN=$(jq -r '.rows[] | select(.status != "SUCCESS") | select(.sql_syntax_ok != false) | .config' "$REPORT")
+            WARN=$(jq -r '.rows[] | select(.status != "SUCCESS") | select(.sql_syntax_ok != false) | select(.config_ok != false) | .config' "$REPORT")
             while IFS= read -r cfg; do
               [ -z "$cfg" ] && continue
               echo "⚠️  $cfg preflight non deterministico fallito (fonte/config) — non blocking"
               # config_check è deterministico: dettaglio dal preflight offline.
               toolkit run preflight --config "$cfg" --sql-only --json 2>/dev/null \
-                | jq -r '.config_check.errors[]? | "     ✗ config: " + .' || true
+                | jq -r 'def msg: if type == "object" then (.message // "") else tostring end; .config_check.errors[]? | msg | "     ✗ config: " + .' || true
               UNREACHABLE=$(jq -r --arg c "$cfg" '.rows[] | select(.config == $c) | .sources_unreachable // 0' "$REPORT" | head -1)
               if [ "${UNREACHABLE:-0}" -gt 0 ]; then
                 echo "     ⚠ fonti non raggiungibili: $UNREACHABLE"
@@ -236,6 +255,10 @@ jobs:
           fi
           rm -f "$REPORT"
 
+          if [ "$CONFIG_ERRORS" -gt 0 ]; then
+            echo "❌ $CONFIG_ERRORS config con errori di configurazione (blocking)"
+            exit 1
+          fi
           if [ "$SYNTAX_ERRORS" -gt 0 ]; then
             echo "❌ $SYNTAX_ERRORS config con errori di sintassi SQL (blocking)"
             exit 1
