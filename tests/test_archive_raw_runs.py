@@ -1009,3 +1009,89 @@ def test_build_publication_riporta_motivo_esclusione_dal_manifest(tmp_path: Path
     ]
     assert publication["clean"]["synced"] is False
     assert publication["mart"]["synced"] is False
+
+@pytest.mark.contract
+def test_pipeline_run_records_archiviati_in_namespace_separato(
+    tmp_path: Path, fake_gcs
+) -> None:
+    """I PipelineRun in _runs/<dataset>/_pipeline/ vanno in _pipeline/, non nei YearRun."""
+    out_dir = tmp_path / "out" / "data"
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    snapshot_dir = tmp_path / "snapshot"
+    manifest_path = tmp_path / "publication.json"
+    old_pipeline = out_dir / "_runs" / DATASET / "_pipeline" / "old-pipeline.json"
+    _write_json(old_pipeline, {"record_type": "pipeline_run", "pipeline_run_id": "old-pipeline"})
+    archive.snapshot_inputs(out_dir, snapshot_dir)
+    before = json.loads((snapshot_dir / "before.json").read_text(encoding="utf-8"))
+    assert "_runs/titoli_studio/_pipeline/old-pipeline.json" in before["runs"]
+
+    _create_run_artifacts(out_dir, workspace=str(workspace))
+    new_payload = {
+        "record_type": "pipeline_run",
+        "pipeline_run_id": "new-pipeline",
+        "dataset": DATASET,
+        "status": "SUCCESS",
+        "steps": ["all"],
+        "children": [],
+        "stages": [],
+    }
+    _write_json(
+        out_dir / "_runs" / DATASET / "_pipeline" / "new-pipeline.json",
+        new_payload,
+    )
+    _write_json(manifest_path, _manifest())
+    gcloud_path = _fake_gcloud(tmp_path)
+
+    result = _archive_cli(
+        tmp_path,
+        out_dir=out_dir,
+        snapshot_dir=snapshot_dir,
+        manifest_path=manifest_path,
+        workspace=workspace,
+        api_base=fake_gcs.api_base,
+        gcloud_path=gcloud_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "runs=1/1" in result.stdout
+    assert "pipeline_runs=1/1" in result.stdout
+    assert "PipelineRun archiviato" in result.stdout
+
+    summary_path = (
+        fake_gcs.root
+        / "dataciviclab-runs"
+        / PREFIX
+        / "_workflows"
+        / f"{GH_RUN_ID}.json"
+    )
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert len(summary["runs"]) == 1
+    assert all("_pipeline" not in item["record_path"] for item in summary["runs"])
+    assert len(summary["pipeline_runs"]) == 1
+    pipeline_entry = summary["pipeline_runs"][0]
+    assert pipeline_entry["uploaded"] is True
+    assert pipeline_entry["pipeline_run_id"] == "new-pipeline"
+
+    uploaded_path = (
+        fake_gcs.root
+        / "dataciviclab-runs"
+        / PREFIX
+        / DATASET
+        / "_pipeline"
+        / f"{GH_RUN_ID}-new-pipeline.json"
+    )
+    assert uploaded_path.is_file()
+    uploaded = json.loads(uploaded_path.read_text(encoding="utf-8"))
+    assert uploaded["record_type"] == "pipeline_run"
+    assert uploaded["github"]["run_id"] == RUN_ID
+    assert uploaded["archive"]["schema_version"] == 1
+    assert "raw" not in uploaded
+    assert "publication" not in uploaded
+    assert not (
+        fake_gcs.root
+        / "dataciviclab-runs"
+        / PREFIX
+        / DATASET
+        / "_pipeline"
+        / f"{GH_RUN_ID}-old-pipeline.json"
+    ).exists()

@@ -5,9 +5,15 @@ record arricchiti:
 
 - `dataciviclab-raw`: `metadata.json` + `_profile/raw_profile.json` per
   dataset/anno (latest-only, sovrascritti);
-- `dataciviclab-runs`: un record per run toolkit e un riassunto per run GitHub
+- `dataciviclab-runs`: un record per YearRun toolkit arricchito
+  (`<prefix>/<dataset>/<year>/<gh_run>-<attempt>-<year_run_id>.json`), i
+  PipelineRun dataset-level in un namespace separato
+  (`<prefix>/<dataset>/_pipeline/<gh_run>-<attempt>-<pipeline_run_id>.json`)
+  e un riassunto per run GitHub
   (append-only; il publisher non può sovrascrivere grazie a `ifGenerationMatch=0`
-  e ai permessi);
+  e ai permessi). Il riassunto `_workflows/<run>-<attempt>.json` espone
+  `runs` (YearRun) e `pipeline_runs` (PipelineRun) separati; i PipelineRun non
+  ricevono l'arricchimento raw/publication per anno.
 
 Non è un release store né un meccanismo di rollback: un amministratore di
 progetto può comunque modificare/cancellare gli oggetti; per release immutabili
