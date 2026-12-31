@@ -189,16 +189,6 @@
       "review_by": "2027-06-30"
     },
     {
-      "repo": "patrimonio-territorio",
-      "workflow": "check.yml",
-      "rule": "action-version",
-      "subject": "actions/checkout",
-      "reason": "actions/checkout@v4 in patrimonio-territorio/check.yml; migrazione alla versione canonica actions/checkout@v7 pianificata in Fase 2 (G-15)",
-      "owner": "core-team",
-      "exit_criterion": "check.yml usa actions/checkout@v7",
-      "review_by": "2027-06-30"
-    },
-    {
       "repo": "senato-akn",
       "workflow": "pipeline.yml",
       "rule": "pipeline-detect-no-batch",
