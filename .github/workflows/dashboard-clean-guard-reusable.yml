@@ -26,7 +26,7 @@ jobs:
 
       - name: Riepilogo versione guard
         env:
-          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
         run: |
           ND="non disponibile"
           SCRIPTS=.dcl-github/scripts
