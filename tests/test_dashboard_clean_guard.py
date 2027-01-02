@@ -617,3 +617,24 @@ def test_allowlist_reale_normalizza_i_contesti() -> None:
     assert allow["exceptions"]
     for entry in allow["exceptions"]:
         assert guard._normalize_context(entry["context"]) == entry["context"]
+
+
+@pytest.mark.policy
+def test_allowlist_reale_blocca_run_sql_in_overview_rna(tmp_path: Path) -> None:
+    """L'import di run_sql tolto da rna-aiuti-stato#45 non può rientrare in Overview."""
+    root = _repo(
+        tmp_path,
+        "from lab_connectors.duckdb.queries import query_clean as _query_clean\n"
+        "def run_sql(sql, years):\n"
+        "    return _query_clean('rna_aiuti_stato', sql, list(years))\n",
+    )
+    page = root / "dashboard" / "pages" / "01_Overview.py"
+    page.parent.mkdir()
+    page.write_text("from sources import run_sql\n", encoding="utf-8")
+    allowlist_path = Path(__file__).resolve().parents[1] / "scripts" / "dashboard_clean_allowlist.json"
+    _ok, bad = guard.scan(
+        root, repo="dataciviclab/rna-aiuti-stato", allowlist=guard.load_allowlist(allowlist_path)
+    )
+    assert ("dashboard/pages/01_Overview.py", "clean_wrapper") in {
+        (f["path"], f["pattern"]) for f in bad
+    }
