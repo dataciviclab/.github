@@ -44,12 +44,14 @@ jobs:
           for f in .github/workflows/*.yml; do
             [ -f "$f" ] || continue
             # Pattern 1: if: ... != "" (doppi apici in espressioni GitHub Actions)
-            if grep -nP 'if:\s.*!=\s*""' "$f"; then
+            # Ancorato a inizio riga: ignora i commenti che citano il pattern.
+            if grep -nP '^\s*if:\s.*!=\s*""' "$f"; then
               echo "❌ $f: doppi apici in if: condition (usa '')"
               ERRORS=$((ERRORS + 1))
             fi
             # Pattern 2: env.GCP_* con "" (doppi apici dove servono single quotes)
-            if grep -nP 'env\.\w+\s*!=\s*""' "$f"; then
+            # Esclude le righe di commento.
+            if grep -nP '^(?!\s*#).*env\.\w+\s*!=\s*""' "$f"; then
               echo "❌ $f: env.* con doppi apici in espressione"
               ERRORS=$((ERRORS + 1))
             fi
